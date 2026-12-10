@@ -292,7 +292,7 @@
   function fixHTML(fix){
     var steps = fixSteps(fix);
     if (!steps.length) return "";
-    var h = '<div class="fix"><p class="fix-title">处理方式</p><ol class="fix-steps">';
+    var h = '<div class="fix"><p class="fix-title">处理方式（先用设置，扩展/工具放最后）</p><ol class="fix-steps">';
     steps.forEach(function(s){ h += "<li>" + esc(s) + "</li>"; });
     return h + "</ol></div>";
   }
@@ -354,9 +354,9 @@
         var primaryIp = v4 || (geo && geo.ip) || (leak.ok && leak.v.ip) || cfIp;
         if (!primaryIp){
           state.exit = null;
-          var fixU = ["先确认当前能正常打开任意网页，排除断网。",
-                      "打开代理客户端，确认已连接且选对节点，刷新本页后重测。",
-                      "若只有本页探针无响应，换一个浏览器或网络再测，排除探针域名被规则拦截。"];
+          var fixU = ["先在代理客户端设置/首页确认已连接、选对节点，模式（规则/全局/TUN）符合预期。",
+                      "确认当前能正常打开任意网页，排除断网；刷新本页后重测。",
+                      "若只有本页探针无响应，再换一个浏览器或网络测，排除探针域名被规则拦截。"];
           setCheck("exit","unknown", conclusion("unknown","所有回显服务都无响应，无法确认出口。可能是当前已断网，或检测服务被拦截。", fixU));
           record("exit","unknown","出口 IP 与地理",[],"所有回显服务无响应，未测得。", fixU);
           return;
@@ -387,16 +387,16 @@
         if (state.expected && cc && cc !== state.expected){
           level = "fail";
           concl = "出口在" + (country || cc) + "，与预期地区不符。本页流量没有走你以为的那条出口（分流模式下先确认本页域名应走哪条）。";
-          fix = ["打开代理客户端，确认已连接（不是仅打开软件），并核对当前选中的节点地区是否为预期地区。",
-                 "若是分流模式，确认本页域名走的出口——它可能走默认直出，不代表指定域名的出口；预期地区应按本页流量应走的出口选。若本页本就该走默认直出，把预期地区改成实际出口再测。",
+          fix = ["先查客户端设置：首页确认已连接（不是仅打开软件），在节点列表核对选中地区是否为预期地区。",
+                 "再查模式设置：分流/规则模式下确认本页域名应走哪条出口（可能走默认直出，不代表指定域名出口）；预期地区应按本页流量应走的出口选，必要时在模式设置里切全局/TUN 后对比。",
                  "切换到正确节点后刷新本页，重新自检。",
-                 "若出口是机房 IP 且目标服务对机房 IP 敏感，改用住宅类出口再测。"];
+                 "以上设置都对仍不符、且目标服务对机房 IP 敏感时，最后才考虑换住宅类出口。"];
         } else if (cfLoc && cc && cfLoc !== cc){
           level = "warn";
           concl = "两家服务对出口国家的判定不一致（" + cc + " vs " + cfLoc + "），可能是 IP 地理库差异或多出口负载均衡。";
-          fix = ["先重测一次，排除多出口负载均衡造成的偶然不一致。",
-                 "若每次判定都不同，检查客户端是否同时启用了多条出口或负载均衡，固定为单节点后重测。",
-                 "以多家服务中一致的判定为准；仍不一致时换一个节点再测。"];
+          fix = ["先查客户端设置：确认只启用单条出口，在节点/策略组设置里关闭负载均衡或多出口，固定为单节点。",
+                 "刷新重测一次，排除多出口造成的偶然不一致。",
+                 "仍不一致时，在节点列表换一个节点再测；以多家服务中一致的判定为准。"];
         } else if (state.expected && cc === state.expected){
           concl = "出口在" + (country || cc) + "，与预期一致" + (isCloud ? "；所属网络带云厂商/机房特征。" : "。");
         } else {
@@ -418,7 +418,7 @@
         if (!state.exit){
           // IPv4 出口都没测得时，api6 无响应可能只是断网/被拦截，不能当作无 IPv6
           var cU = "IPv6 探针无响应，且 IPv4 出口也未测得——无法区分是真没有 IPv6，还是当前断网/探针被拦截。";
-          var fixU6 = ["先确认能正常打开网页、代理客户端已连接。",
+          var fixU6 = ["先在代理客户端确认已连接、选对节点，并能正常打开网页。",
                        "刷新本页重测，让出口项先测得结果，再看 IPv6 项。"];
           setCheck("ipv6","unknown", kv([["IPv6 出口","未探到（无法确认）"]]) + conclusion("unknown", cU, fixU6));
           record("ipv6","unknown","IPv6 泄漏",["IPv6 出口：未探到（无法确认）"],cU,fixU6);
@@ -439,8 +439,8 @@
         if (v6org) rows.push(["所属网络", esc(v6org)]);
         var exitCc = state.exit && state.exit.cc;
         var level, concl, fix = [];
-        var fixV6 = ["优先在代理客户端开启 IPv6 隧道/接管（选项名可能是「IPv6 转发」「接管 IPv6」），让 IPv6 也走隧道。",
-                     "若客户端不支持，在系统里禁用 IPv6：Windows 打开「网络连接 → 适配器属性」，取消勾选「Internet 协议版本 6 (TCP/IPv6)」；或在路由器里关闭 IPv6。",
+        var fixV6 = ["先开客户端设置：开启 IPv6 隧道/接管（选项名可能是「IPv6 转发」「接管 IPv6」，一般在客户端设置或 TUN 设置里），让 IPv6 也走隧道。",
+                     "客户端无此开关时改系统设置：Windows「设置 → 网络和 Internet → 高级网络设置 → 更多网络适配器选项」，右键当前适配器 → 属性，取消勾选「Internet 协议版本 6 (TCP/IPv6)」；或进路由器管理页关闭 IPv6。",
                      "改完刷新本页重测，确认 IPv6 出口消失，或与 IPv4 出口同地区。"];
         if (exitCc && v6cc && v6cc !== exitCc){
           level = "fail";
@@ -480,8 +480,8 @@
       state.dns = list;
       if (!list.length){
         var c0 = "DNS 探针无响应，未测得解析器。";
-        var fixD0 = ["先确认能正常打开网页、代理客户端已连接，刷新本页重测。",
-                     "多次无响应可能是探针域名被分流规则拦截，换一个浏览器或暂时切全局模式再测。"];
+        var fixD0 = ["先查客户端设置：确认已连接、选对节点，并能正常打开网页，刷新本页重测。",
+                     "多次无响应可能是探针域名被分流规则拦截：在模式设置里暂时切全局/TUN 再测，或换一个浏览器测。"];
         setCheck("dns","unknown", conclusion("unknown", c0, fixD0));
         record("dns","unknown","DNS 泄漏",[],c0,fixD0);
         return;
@@ -496,25 +496,24 @@
       var level, concl, fix = [];
       if (!exitCountry){
         level = "warn"; concl = "已测得解析器，但出口地理未知，无法比对是否同地区。";
-        fix = ["先重测，让出口项先测得地理，再比对解析器地区。",
-               "若出口始终测不到，检查代理客户端是否已连接、节点是否选对，刷新本页重测。"];
+        fix = ["先查客户端设置：确认已连接、节点选对，刷新重测让出口项先测得地理，再比对解析器地区。"];
       } else if (!foreign.length){
         level = "pass"; concl = "解析器与出口同在" + exitCountry + "，未见 DNS 泄漏。";
       } else if (!foreignPrivate.length){
         level = "warn";
         concl = "解析器在" + foreign.map(function(d){return d.country;}).join("、") + "，与出口（" + exitCountry + "）不同地区，但属于公共 DNS（" +
                 foreign.map(function(d){return d.org;}).join("、") + "）——多为客户端指定的公共解析，不等于运营商泄漏，不过地理信号不自洽。";
-        fix = ["在代理客户端开启「远程 DNS/远端解析」，或把 DoH 指向出口地区的解析器，让解析地与出口一致。",
-               "检查浏览器自带的安全 DNS：关闭它，或改成与出口一致的 DoH，避免浏览器绕过客户端单独解析。",
-               "改完清除 DNS 缓存（Windows 在终端运行 ipconfig /flushdns），刷新本页重测。"];
+        fix = ["先改浏览器安全 DNS 设置：Chrome「设置 → 隐私和安全 → 安全 → 使用安全 DNS」、Edge「设置 → 隐私、搜索和服务 → 安全性」、Firefox「设置 → 隐私与安全 → DNS over HTTPS」——关掉它，或把 DoH 改成与出口一致，避免浏览器绕过客户端单独解析。",
+               "再开客户端设置：开启「远程 DNS/远端解析」，或把客户端 DoH 指向出口地区的解析器，让解析地与出口一致。",
+               "清除 DNS 缓存（Windows 在终端运行 ipconfig /flushdns），刷新本页重测；以上设置都无法对齐时，最后才考虑第三方 DNS 工具。"];
       } else {
         level = "fail";
         concl = "解析器在" + foreignPrivate.map(function(d){return d.country + "（" + (d.org || d.ip) + "）";}).join("、") +
                 "，与出口（" + exitCountry + (exitCc ? "/" + exitCc : "") + "）不在同一地区且非公共 DNS——DNS 查询很可能绕过隧道，真实地区可被解析器位置暴露。";
-        fix = ["在代理客户端开启「远程 DNS/远端解析」或 TUN 模式接管 DNS，或把 DoH 指向出口地区的解析器。",
-               "关闭浏览器自带的安全 DNS，或将其 DoH 改为与出口一致，防止浏览器单独解析绕过隧道。",
-               "Windows 再关闭「智能多宿主名称解析」：组策略「计算机配置 → 管理模板 → 网络 → DNS 客户端 → 关闭智能多宿主名称解析」设为已启用。",
-               "清除 DNS 缓存（Windows 运行 ipconfig /flushdns）后刷新本页重测，确认解析器与出口同地区。"];
+        fix = ["先改浏览器安全 DNS 设置：Chrome「设置 → 隐私和安全 → 安全 → 使用安全 DNS」、Edge「设置 → 隐私、搜索和服务 → 安全性」、Firefox「设置 → 隐私与安全 → DNS over HTTPS」——关掉它，或把 DoH 改成与出口一致，防止浏览器单独解析绕过隧道。",
+               "再开客户端设置：开启「远程 DNS/远端解析」或 TUN 模式接管 DNS，或把客户端 DoH 指向出口地区的解析器。",
+               "Windows 再关「智能多宿主名称解析」：组策略「计算机配置 → 管理模板 → 网络 → DNS 客户端 → 关闭智能多宿主名称解析」设为已启用；无组策略时改注册表 HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient，新建 DWORD 值 DisableSmartNameResolution 设为 1。",
+               "清除 DNS 缓存（Windows 运行 ipconfig /flushdns）后刷新本页重测，确认解析器与出口同地区；以上设置都做不到时，最后才考虑第三方 DNS 工具。"];
       }
       setCheck("dns", level, kv(rows) + conclusion(level, concl, fix));
       record("dns", level, "DNS 泄漏",
@@ -566,9 +565,9 @@
         var c0 = r.error ? ("未能收集 ICE 候选（" + r.error + "）。")
                          : "未收集到任何 ICE 候选——WebRTC 可能被浏览器/扩展禁用，或当前环境拦截了 STUN。无候选即无从泄漏，但也不能据此断言其它浏览器同样干净。";
         state.webrtc = {srflx:[], host:[]};
-        var fixW0 = ["换 Chrome/Edge 或 Firefox 再测一次，确认是不是当前浏览器禁用了 WebRTC。",
-                     "若装了 WebRTC 控制扩展，先确认它的设置状态——禁用状态下无候选是正常结果。",
-                     "在实际要用的那个浏览器里重测，以它的结果为准。"];
+        var fixW0 = ["先查当前浏览器设置：Firefox 打开 about:config，确认 media.peerconnection.enabled 不是 false（false 即已禁用 WebRTC，无候选属正常）；Chrome/Edge 无原生 WebRTC 开关，检查已装的 WebRTC 控制扩展策略是否设为禁用。",
+                     "在实际要用的那个浏览器里刷新重测，以它的结果为准。",
+                     "仍无候选时，最后再换 Chrome/Edge 或 Firefox 对比，确认是不是当前浏览器/环境拦截了 STUN。"];
         setCheck("webrtc","unknown", conclusion("unknown", c0, fixW0));
         record("webrtc","unknown","WebRTC 泄漏",[],c0,fixW0);
         return;
@@ -601,17 +600,18 @@
           var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
           finish("fail",
             "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
-            ["浏览器侧关法：Chrome/Edge 没有原生开关，装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」；或在代理客户端开启 TUN/全局接管 UDP。",
-             "Firefox：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏可把 media.peerconnection.ice.default_address_only 设为 true。",
-             "手机浏览器多无此开关，优先用客户端 TUN 模式接管全部流量。",
+            ["Firefox 先改设置：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底关闭 WebRTC；只想防泄漏、不想全关，把 media.peerconnection.ice.default_address_only 设为 true。",
+             "Chrome/Edge 无原生 WebRTC 开关：先改代理客户端设置，开启 TUN/全局模式接管 UDP（一般在客户端模式/TUN 设置里），让 WebRTC 流量也走隧道；手机浏览器多无开关，同样优先用客户端 TUN 设置接管全部流量。",
+             "以上设置都做不到时，最后才装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」。",
              "改完刷新本页重测，确认公网候选只剩出口 IP 或无公网候选。"]);
         });
       } else {
         var hostFix = hostReal.length ? [
           "公网地址未泄漏，局域网地址暴露风险较低，可先保持现状。",
-          "介意的话：Chrome/Edge 装 WebRTC 控制扩展并开启本地 IP 掩码；Firefox 在 about:config 把 media.peerconnection.ice.no_host 设为 true。",
-          "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。",
-          "本项只是局域网地址暴露、公网未泄漏；若出现公网泄漏，浏览器侧关法是：Chrome/Edge 用 WebRTC 控制扩展设为「禁用非代理 UDP」，Firefox 在 about:config 把 media.peerconnection.enabled 设为 false。"
+          "Firefox 先改设置：about:config 把 media.peerconnection.ice.no_host 设为 true，隐藏本机候选。",
+          "Chrome/Edge 无原生本地 IP 掩码开关：介意时最后才装 WebRTC 控制扩展并开启本地 IP 掩码。",
+          "若以后出现公网泄漏，同样先用设置：Firefox 在 about:config 把 media.peerconnection.enabled 设为 false（或 media.peerconnection.ice.default_address_only 设为 true）；Chrome/Edge 先开客户端 TUN/全局接管 UDP，无原生开关且 TUN 用不了时才用扩展设「禁用非代理 UDP」。",
+          "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。"
         ] : [];
         if (srflx.length){
           finish(hostReal.length ? "warn" : "pass", "WebRTC 公网候选与出口 IP 一致" +
@@ -647,11 +647,11 @@
       ["出口地区", exit ? esc([exit.country, exit.city].filter(Boolean).join(" · ") || "未知") : "未知"]
     ];
     var lines = rows.map(function(r){ return r[0] + "：" + r[1].replace(/<[^>]+>/g,""); });
-    var notes = [], level = "pass", fix = [];
+    var notes = [], level = "pass", fix = [], tzFix = [], langFix = [];
     if (!exit || exit.tzOff == null){
       level = "unknown";
       notes.push("出口时区未知，无法比对。");
-      fix.push("先让出口项测得地理：检查代理客户端已连接、节点选对后，刷新本页重测，再比对时区。");
+      tzFix.push("先查客户端设置：确认已连接、节点选对后刷新重测，让出口项先测得地理，再比对时区。");
     } else {
       var diffH = Math.abs(devOff - exit.tzOff) / 3600;
       if (tz && exit.tzId && tz === exit.tzId){
@@ -661,11 +661,11 @@
       } else {
         level = "warn";
         notes.push("设备时区与出口相差 " + (Math.round(diffH*10)/10) + " 小时，网站一眼能看出设备不在出口所在地。");
-        fix.push("先说清：时区是网站用 JavaScript 向浏览器问的，浏览器按设备系统回答，服务器/节点改不了，只能在设备这边对齐。");
-        fix.push("电脑端（推荐）：新建一个专用浏览器配置（Chrome/Edge 的用户配置），装时区修改扩展，把时区设为出口城市时区" +
+        tzFix.push("时区先改系统设置（服务器/节点改不了：时区是网站用 JavaScript 向浏览器问的，浏览器按设备系统回答）：Windows「设置 → 时间和语言 → 日期和时间」关闭「自动设置时区」后手动选出口地时区；macOS「系统设置 → 通用 → 日期与时间」关闭自动设置后选出口城市；手机「设置 → 日期和时间」关掉自动设置后手动选。注意这会影响全机闹钟、日历等时间显示，只在需要时切。");
+        tzFix.push("不想改系统时区时，在电脑浏览器新建专用配置隔离日常使用：Chrome/Edge 点头像/个人资料 → 添加/管理个人资料，新建一个只用于该出口的配置。");
+        tzFix.push("浏览器无原生时区开关，最后才在该专用配置里装时区修改扩展，把时区设为出口城市时区" +
                  (exit.tzId ? "（本页出口是 " + exit.tzId + "）" : "（如 America/Los_Angeles、Asia/Tokyo）") +
-                 "；选城市名不要选固定偏移，夏令时会自动处理。日常浏览用原配置，不受影响。");
-        fix.push("手机端只能改系统时区（设置 → 日期和时间，关掉自动设置后手动选出口地时区），会影响闹钟、日历显示，慎用；只在需要时临时切。");
+                 "；选城市名不要选固定偏移，夏令时会自动处理。日常配置不受影响。");
       }
     }
     if (exit && exit.cc && COUNTRY_LANG[exit.cc] && primary){
@@ -676,9 +676,10 @@
         notes.push("系统语言（" + langs[0] + "）不是出口地区（" + (exit.country || exit.cc) + "）的常见语言——这是信号不一致，不是泄漏，中文系统配海外出口很常见。");
         var LANG_NAME = {en:"English", ja:"日本語", zh:"中文", ko:"한국어", de:"Deutsch", fr:"Français", es:"Español", pt:"Português", ru:"Русский", nl:"Nederlands", it:"Italiano"};
         var wantLang = LANG_NAME[COUNTRY_LANG[exit.cc][0]] || COUNTRY_LANG[exit.cc][0];
-        fix.push("语言：在浏览器设置里调整首选语言顺序（Accept-Language），把出口地区常用语言「" + wantLang + "」排到第一；或只在一个专用浏览器配置里设置，不影响日常配置。");
+        langFix.push("语言先改浏览器设置：Chrome「设置 → 语言」、Edge「设置 → 语言」、Firefox「设置 → 常规 → 语言」，把出口地区常用语言「" + wantLang + "」移到首选语言第一位（Accept-Language 顺序随之改变）；不想影响日常浏览时，只在专用浏览器配置里这样设。");
       }
     }
+    fix = langFix.concat(tzFix);
     if (level === "pass") fix = [];
     state.consistency = {tz:tz, devOff:devOff, langs:langs};
     var concl = notes.join("");
@@ -744,7 +745,7 @@
       r.lines.forEach(function(l){ out.push("- " + l); });
       out.push("- 判定：" + r.conclusion);
       if (r.fix && r.fix.length){
-        out.push("- 处理方式：");
+        out.push("- 处理方式（先用设置，扩展/工具放最后）：");
         r.fix.forEach(function(s, i){ out.push("  " + (i+1) + ". " + s); });
       }
       out.push("");
@@ -847,8 +848,8 @@
       } else if (base && p.ip === base.ip){
         level = "warn";
         concl = "复测出口仍是基线 IP（" + p.ip + "）。节点可能没有真正断开、已自动重连，或断开的是不影响本页流量的那条线。";
-        fix = ["确认客户端确实已断开（连接状态显示未连接），且断开的是本页流量原本走的那条节点。",
-               "若客户端有自动重连，先关掉自动重连再断开。",
+        fix = ["先查客户端设置：确认连接状态显示未连接，且断开的是本页流量原本走的那条节点。",
+               "若客户端有自动重连，在连接设置里先关掉自动重连再断开。",
                "保持断开状态，回来再点一次复测。"];
         showDrill(level, "<b>注意：</b>" + esc(concl) + fixHTML(fix));
         btn.disabled = false;
@@ -856,8 +857,9 @@
         level = "fail";
         concl = "断开后仍能上网，出口变成了 " + p.ip + (p.country ? "（" + p.country + "）" : (p.loc ? "（" + p.loc + "）" : "")) +
                 "——节点掉线时流量直连了，真实出口会暴露。";
-        fix = ["在代理客户端开启 Kill Switch/断网保护（名称可能是「断线阻断」「严格路由」）。",
-               "TUN 模式下开启严格路由；或用系统防火墙只放行隧道网卡、阻断物理网卡直连。",
+        fix = ["先开客户端设置：开启 Kill Switch/断网保护（名称可能是「断线阻断」「严格路由」，一般在客户端设置或 TUN 设置里）。",
+               "TUN 模式下再开启严格路由设置，让断线时流量不回落到物理网卡。",
+               "以上设置都没有时，最后才加系统防火墙规则：只放行隧道网卡、阻断物理网卡直连。",
                "改完重新演练：断开节点后复测，应为全部探针无响应（真断网）才算通过。"];
         showDrill(level, "<b>泄漏：</b>" + esc(concl) + fixHTML(fix));
       }
@@ -880,13 +882,13 @@
       } else if (p.ip){
         showDrill("warn", "<b>已联网但出口不同：</b>当前出口 " + esc(p.ip) +
           (p.country ? "（" + esc(p.country) + "）" : "") + "，与基线不一致。可能是重连到了别的节点，或分流状态变了。" +
-          fixHTML(["核对客户端当前选中的节点是否为基线那条。",
+          fixHTML(["在客户端节点列表核对当前选中节点是否为基线那条。",
                    "确认无误后重新跑一遍一键自检，以新结果为准。"]));
         btn.disabled = false;
       } else {
         showDrill("warn", "<b>仍无响应：</b>探针全部失败，节点可能还没连上。" +
-          fixHTML(["等客户端显示已连接后再点确认。",
-                   "若长时间连不上，换一个节点再确认恢复。"]));
+          fixHTML(["等客户端连接状态显示已连接后再点确认。",
+                   "若长时间连不上，在节点列表换一个节点再确认恢复。"]));
         btn.disabled = false;
       }
     });
