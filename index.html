@@ -206,6 +206,22 @@
     display:block;margin:7px 0;padding:9px 11px;border-radius:10px;
     line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;
   }
+  .os-tag{
+    display:inline-block;background:var(--accent-soft);color:var(--accent-strong);
+    border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;
+    margin-right:7px;vertical-align:1px;white-space:nowrap;
+  }
+  .os-tag.other{background:var(--unknown-bg);color:var(--unknown)}
+  .other-os{
+    margin-top:12px;border:1px solid var(--line);border-radius:12px;
+    padding:0 14px;background:var(--panel2);
+  }
+  .other-os summary{
+    cursor:pointer;font-weight:700;font-size:13.5px;color:var(--muted);
+    padding:11px 0;min-height:44px;display:flex;align-items:center;
+  }
+  .other-os summary:hover{color:var(--ink)}
+  .other-os .fix-steps{padding-bottom:14px}
   ul.plain{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
   .drill-steps{margin:0;padding-left:20px;font-size:14px;display:grid;gap:6px}
   .drill-result{margin-top:14px;border-radius:12px;padding:13px 15px;font-size:14px;line-height:1.65;display:none}
@@ -240,6 +256,7 @@
       <span class="meta">六项检测</span>
       <span class="meta">约 10 秒出结果</span>
       <span class="meta">附处理方式</span>
+      <span class="meta">Windows / macOS / Linux / Android / iOS 均可打开</span>
     </div>
   </header>
 
@@ -265,6 +282,7 @@
         <p class="progress" id="progress" aria-live="polite"></p>
         <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
         <p class="hint">检测在本机浏览器发起，出口 IP 会被检测服务看到——与访问任何网站相同。结果只留在这页内存，刷新即清。</p>
+        <p class="hint" id="osHint">本工具为网页版，各系统浏览器均可打开；处理步骤会按当前设备系统优先排序。</p>
       </section>
 
       <section class="panel verdict-panel" id="verdictPanel" data-level="unknown" aria-labelledby="verdict-title">
@@ -376,6 +394,7 @@
   <footer>
     <p>判定口径：泄漏类（DNS / WebRTC / IPv6 / 掉线直连）查的是「流量有没有绕过隧道」；时区与语言只是信号一致性，不构成泄漏，用中文系统配海外出口本身很常见。</p>
     <p>检测服务：ipwho.is、ipleak.net、ipify、Cloudflare trace、ip-api EDNS。任一服务无响应时对应项标为「未测得」，不会用推测值填充。</p>
+    <p>本工具为网页版，Windows / macOS / Linux / Android / iOS 的浏览器均可打开使用，离线 zip 同理（解压后用浏览器打开 index.html）。处理步骤按当前设备系统优先排序，其它系统的做法可展开查看。</p>
     <p>纯前端运行，结果只留在这页内存，检测请求直接发往各探针服务。开源仓库：<a href="https://github.com/wfafei/net-env-selfcheck" target="_blank" rel="noopener">github.com/wfafei/net-env-selfcheck</a></p>
   </footer>
 </main>
@@ -416,23 +435,78 @@
     return h + "</dl>";
   }
   function mono(s){ return '<span class="mono">' + esc(s) + "</span>"; }
+  /* ---------- 当前系统识别：处理步骤按当前系统优先排序 ---------- */
+  var OS_NAME = {windows:"Windows", macos:"macOS", linux:"Linux", android:"Android", ios:"iOS", desktop:"桌面浏览器"};
+  var CURRENT_OS = (function(){
+    var ua = navigator.userAgent || "", plat = "";
+    try{ plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ""; }catch(e){}
+    // iPadOS 桌面模式会伪装成 Mac，用触点数区分
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(plat) && navigator.maxTouchPoints > 1)) return "ios";
+    if (/Android/i.test(ua)) return "android";
+    if (/Windows/i.test(ua) || /Win/i.test(plat)) return "windows";
+    if (/Mac/i.test(ua) || /Mac/i.test(plat)) return "macos";
+    if (/Linux|X11|CrOS/i.test(ua) || /Linux/i.test(plat)) return "linux";
+    return "unknown";
+  })();
+  var IS_DESKTOP = CURRENT_OS === "windows" || CURRENT_OS === "macos" || CURRENT_OS === "linux";
+  (function(){
+    var hint = document.getElementById("osHint");
+    if (hint && CURRENT_OS !== "unknown")
+      hint.textContent = "本工具为网页版，各系统浏览器均可打开；已识别当前系统为 " + OS_NAME[CURRENT_OS] +
+                         "，处理步骤按此优先排序，其它系统的做法可展开查看。";
+  })();
+  function osFix(os, text){ return {os:os, text:text}; }
   function fixSteps(fix){
     if (!fix) return [];
     var steps = Array.isArray(fix) ? fix : [fix];
-    return steps.filter(function(s){ return !!s; });
-  }
-  var CODE_RE = /(reg add &quot;[^&]*?&quot; \/v WebRtcIPHandling \/t REG_SZ \/d disable_non_proxied_udp \/f|HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient|HKLM\\SOFTWARE\\Policies\\(?:Google\\Chrome|Microsoft\\Edge)|--webrtc-ip-handling-policy=disable_non_proxied_udp|media\.peerconnection(?:\.ice\.(?:default_address_only|no_host)|\.enabled)?|DisableSmartNameResolution|disable_non_proxied_udp|WebRtcIPHandling|ipconfig \/flushdns|chrome:\/\/policy|edge:\/\/policy|about:config)/g;
-  function codeify(text){
-    return esc(text).replace(CODE_RE, function(m){
-      return '<code' + (m.indexOf("reg add") === 0 ? ' class="cmd"' : "") + ">" + m + "</code>";
+    return steps.filter(function(s){ return !!s; }).map(function(s){
+      return typeof s === "string" ? {os:null, text:s} : s;
     });
   }
+  // 主列表：当前系统步骤排最前，其次通用/桌面步骤；其它系统步骤折叠排后。报告用同一顺序。
+  function orderedFix(fix){
+    var steps = fixSteps(fix), main = [], other = [];
+    steps.forEach(function(s){
+      var isMain = !s.os || CURRENT_OS === "unknown" || s.os === CURRENT_OS ||
+                   (s.os === "desktop" && IS_DESKTOP);
+      (isMain ? main : other).push(s);
+    });
+    var cur = main.filter(function(s){ return s.os === CURRENT_OS; });
+    var rest = main.filter(function(s){ return s.os !== CURRENT_OS; });
+    return {main:cur.concat(rest), other:other};
+  }
+  var CODE_RE = /(reg add &quot;[^&]*?&quot; \/v WebRtcIPHandling \/t REG_SZ \/d disable_non_proxied_udp \/f|defaults write com\.(?:google\.Chrome|microsoft\.Edge) WebRtcIPHandling -string &quot;disable_non_proxied_udp&quot;|sudo sysctl -w net\.ipv6\.conf\.all\.disable_ipv6=1|sudo timedatectl set-timezone [A-Za-z0-9_+\/-]+|sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder|\{&quot;WebRtcIPHandling&quot;:&quot;disable_non_proxied_udp&quot;\}|\/etc\/opt\/chrome\/policies\/managed\/webrtc\.json|\/etc\/resolv\.conf|systemd-resolved|resolvectl status|sysctl net\.ipv6\.conf\.all\.disable_ipv6|ip -6 addr|HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient|HKLM\\SOFTWARE\\Policies\\(?:Google\\Chrome|Microsoft\\Edge)|com\.(?:google\.Chrome|microsoft\.Edge)|--webrtc-ip-handling-policy=disable_non_proxied_udp|media\.peerconnection(?:\.ice\.(?:default_address_only|no_host)|\.enabled)?|DisableSmartNameResolution|disable_non_proxied_udp|WebRtcIPHandling|ipconfig \/flushdns|chrome:\/\/policy|edge:\/\/policy|about:config)/g;
+  function codeify(text){
+    return esc(text).replace(CODE_RE, function(m){
+      var block = /^(reg add|defaults write|sudo )/.test(m);
+      return '<code' + (block ? ' class="cmd"' : "") + ">" + m + "</code>";
+    });
+  }
+  function osTag(s){
+    if (!s.os) return "";
+    if (s.os === CURRENT_OS)
+      return '<span class="os-tag">你当前系统 · ' + OS_NAME[s.os] + "</span>";
+    return '<span class="os-tag other">' + OS_NAME[s.os] + "</span>";
+  }
+  function fixListHTML(steps){
+    var h = '<ol class="fix-steps">';
+    steps.forEach(function(s){ h += "<li>" + osTag(s) + codeify(s.text) + "</li>"; });
+    return h + "</ol>";
+  }
   function fixHTML(fix){
-    var steps = fixSteps(fix);
-    if (!steps.length) return "";
-    var h = '<div class="fix"><p class="fix-title">处理方式（先用设置，扩展/工具放最后）</p><ol class="fix-steps">';
-    steps.forEach(function(s){ h += "<li>" + codeify(s) + "</li>"; });
-    return h + "</ol></div>";
+    var parts = orderedFix(fix);
+    if (!parts.main.length && !parts.other.length) return "";
+    var h = '<div class="fix"><p class="fix-title">处理方式（先用设置，扩展/工具放最后）</p>';
+    h += fixListHTML(parts.main);
+    if (parts.other.length){
+      var names = [];
+      parts.other.forEach(function(s){
+        if (names.indexOf(OS_NAME[s.os]) < 0) names.push(OS_NAME[s.os]);
+      });
+      h += '<details class="other-os"><summary>其它系统的做法（' + names.join(" · ") + "）</summary>" +
+           fixListHTML(parts.other) + "</details>";
+    }
+    return h + "</div>";
   }
   function conclusion(level, text, fix){
     var h = '<p class="conclusion ' + level + '"><b class="' + level + '">' + esc(WORD[level]) + "：</b>" + esc(text) + "</p>";
@@ -577,8 +651,12 @@
         if (v6org) rows.push(["所属网络", esc(v6org)]);
         var exitCc = state.exit && state.exit.cc;
         var level, concl, fix = [];
-        var fixV6 = ["先开客户端设置：开启 IPv6 隧道/接管（选项名可能是「IPv6 转发」「接管 IPv6」，一般在客户端设置或 TUN 设置里），让 IPv6 也走隧道。",
-                     "客户端无此开关时改系统设置：Windows「设置 → 网络和 Internet → 高级网络设置 → 更多网络适配器选项」，右键当前适配器 → 属性，取消勾选「Internet 协议版本 6 (TCP/IPv6)」；或进路由器管理页关闭 IPv6。",
+        var fixV6 = [osFix("windows", "Windows 系统设置：设置 → 网络和 Internet → 高级网络设置 → 更多网络适配器选项，右键当前适配器 → 属性，取消勾选「Internet 协议版本 6 (TCP/IPv6)」。"),
+                     osFix("macos", "macOS 系统设置：设置 → 网络 → 当前连接 → 详细信息 → TCP/IP，把「配置 IPv6」改为「仅本地链接」。"),
+                     osFix("linux", "Linux 先只读核查 ip -6 addr 与 sysctl net.ipv6.conf.all.disable_ipv6；确需关闭时在终端运行 sudo sysctl -w net.ipv6.conf.all.disable_ipv6=1（临时生效、重启恢复；要持久化再写入 /etc/sysctl.d/ 下的配置文件，改前想清影响）。"),
+                     osFix("android", "Android 系统没有全局关闭 IPv6 的开关（多由运营商与路由器下发）：靠代理 App 的 TUN/VPN 接管 IPv6，或进路由器管理页关闭 IPv6 后重连 Wi-Fi。"),
+                     osFix("ios", "iOS 系统没有关闭 IPv6 的开关：靠 VPN 全局接管（含 IPv6），或进路由器管理页关闭 IPv6。"),
+                     "客户端接管方案（保留 IPv6 连通性）：在客户端设置里开启 IPv6 隧道/接管（选项名可能是「IPv6 转发」「接管 IPv6」，一般在客户端设置或 TUN 设置里），让 IPv6 也走隧道；桌面系统也可进路由器管理页关闭 IPv6。",
                      "改完刷新本页重测，确认 IPv6 出口消失，或与 IPv4 出口同地区。"];
         if (exitCc && v6cc && v6cc !== exitCc){
           level = "fail";
@@ -632,6 +710,20 @@
       var foreign = list.filter(function(d){ return exitCountry && d.country && d.country !== exitCountry; });
       var foreignPrivate = foreign.filter(function(d){ return !PUBLIC_DNS.test(d.org); });
       var level, concl, fix = [];
+      function dnsFixSteps(isLeak){
+        return [
+          osFix("windows", isLeak
+            ? "Windows 关「智能多宿主名称解析」：组策略「计算机配置 → 管理模板 → 网络 → DNS 客户端 → 关闭智能多宿主名称解析」设为已启用；无组策略时改注册表 HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient，新建 DWORD 值 DisableSmartNameResolution 设为 1。改完在终端运行 ipconfig /flushdns 清缓存。"
+            : "Windows 清 DNS 缓存：在终端运行 ipconfig /flushdns，再刷新本页重测。"),
+          osFix("macos", "macOS 系统设置：设置 → 网络 → 当前连接 → 详细信息 → DNS，核对解析器——删掉与出口不一致的（留空走 DHCP/客户端下发），或填出口地区的解析器。改完在终端运行 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder 清缓存。"),
+          osFix("linux", "Linux 只读核查：看 /etc/resolv.conf 与 resolvectl status（systemd-resolved 在管时），不要手改 /etc/resolv.conf（多为符号链接、会被覆盖）。优先靠客户端远程 DNS/TUN 接管；确需改系统解析，走 NetworkManager 当前连接的 DNS 设置或 systemd-resolved 配置。"),
+          osFix("android", "Android 私人 DNS 设置：设置 → 网络和互联网 → 私人 DNS（部分机型在「连接 → 更多连接设置 → 私人 DNS」），选「自动」或关闭，或填与出口一致的主机名——私人 DNS 若指向本地/运营商解析，会与出口地理不一致，代理 App 以 TUN 接管时也要留意它是否绕过。"),
+          osFix("ios", "iOS Wi-Fi DNS 设置：设置 → Wi-Fi → 当前网络 → 配置 DNS，选「自动」或填与出口一致的解析器；移动数据下没有手动 DNS 设置，靠 VPN 接管。"),
+          "浏览器安全 DNS 设置：Chrome「设置 → 隐私和安全 → 安全 → 使用安全 DNS」（安卓 Chrome 同路径）、Edge「设置 → 隐私、搜索和服务 → 安全性」、Firefox「设置 → 隐私与安全 → DNS over HTTPS」——关掉它，或把 DoH 改成与出口一致，避免浏览器绕过客户端单独解析。",
+          "客户端设置：开启「远程 DNS/远端解析」或 TUN 模式接管 DNS，或把客户端 DoH 指向出口地区的解析器，让解析地与出口一致。",
+          "改完刷新本页重测，确认解析器与出口同地区；以上设置都无法对齐时，最后才考虑第三方 DNS 工具。"
+        ];
+      }
       if (!exitCountry){
         level = "warn"; concl = "已测得解析器，但出口地理未知，无法比对是否同地区。";
         fix = ["先查客户端设置：确认已连接、节点选对，刷新重测让出口项先测得地理，再比对解析器地区。"];
@@ -641,17 +733,12 @@
         level = "warn";
         concl = "解析器在" + foreign.map(function(d){return d.country;}).join("、") + "，与出口（" + exitCountry + "）不同地区，但属于公共 DNS（" +
                 foreign.map(function(d){return d.org;}).join("、") + "）——多为客户端指定的公共解析，不等于运营商泄漏，不过地理信号不自洽。";
-        fix = ["先改浏览器安全 DNS 设置：Chrome「设置 → 隐私和安全 → 安全 → 使用安全 DNS」、Edge「设置 → 隐私、搜索和服务 → 安全性」、Firefox「设置 → 隐私与安全 → DNS over HTTPS」——关掉它，或把 DoH 改成与出口一致，避免浏览器绕过客户端单独解析。",
-               "再开客户端设置：开启「远程 DNS/远端解析」，或把客户端 DoH 指向出口地区的解析器，让解析地与出口一致。",
-               "清除 DNS 缓存（Windows 在终端运行 ipconfig /flushdns），刷新本页重测；以上设置都无法对齐时，最后才考虑第三方 DNS 工具。"];
+        fix = dnsFixSteps(false);
       } else {
         level = "fail";
         concl = "解析器在" + foreignPrivate.map(function(d){return d.country + "（" + (d.org || d.ip) + "）";}).join("、") +
                 "，与出口（" + exitCountry + (exitCc ? "/" + exitCc : "") + "）不在同一地区且非公共 DNS——DNS 查询很可能绕过隧道，真实地区可被解析器位置暴露。";
-        fix = ["先改浏览器安全 DNS 设置：Chrome「设置 → 隐私和安全 → 安全 → 使用安全 DNS」、Edge「设置 → 隐私、搜索和服务 → 安全性」、Firefox「设置 → 隐私与安全 → DNS over HTTPS」——关掉它，或把 DoH 改成与出口一致，防止浏览器单独解析绕过隧道。",
-               "再开客户端设置：开启「远程 DNS/远端解析」或 TUN 模式接管 DNS，或把客户端 DoH 指向出口地区的解析器。",
-               "Windows 再关「智能多宿主名称解析」：组策略「计算机配置 → 管理模板 → 网络 → DNS 客户端 → 关闭智能多宿主名称解析」设为已启用；无组策略时改注册表 HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient，新建 DWORD 值 DisableSmartNameResolution 设为 1。",
-               "清除 DNS 缓存（Windows 运行 ipconfig /flushdns）后刷新本页重测，确认解析器与出口同地区；以上设置都做不到时，最后才考虑第三方 DNS 工具。"];
+        fix = dnsFixSteps(true);
       }
       setCheck("dns", level, kv(rows) + conclusion(level, concl, fix));
       record("dns", level, "DNS 泄漏",
@@ -703,9 +790,9 @@
         var c0 = r.error ? ("未能收集 ICE 候选（" + r.error + "）。")
                          : "未收集到任何 ICE 候选——WebRTC 可能被浏览器/扩展禁用，或当前环境拦截了 STUN。无候选即无从泄漏，但也不能据此断言其它浏览器同样干净。";
         state.webrtc = {srflx:[], host:[]};
-        var fixW0 = ["先查当前浏览器设置：Firefox 打开 about:config，确认 media.peerconnection.enabled 不是 false（false 即已禁用 WebRTC，无候选属正常）；Chrome/Edge 的设置界面没有 WebRTC 开关，打开 chrome://policy（Edge 为 edge://policy）看 WebRtcIPHandling 策略是否已设为 disable_non_proxied_udp，再检查已装的 WebRTC 控制扩展策略是否设为禁用。",
+        var fixW0 = ["先查当前浏览器设置：Firefox 打开 about:config，确认 media.peerconnection.enabled 不是 false（false 即已禁用 WebRTC，无候选属正常；安卓 Firefox 部分版本需 Nightly 才能打开 about:config）；桌面 Chrome/Edge 的设置界面没有 WebRTC 开关，打开 chrome://policy（Edge 为 edge://policy）看 WebRtcIPHandling 策略是否已设为 disable_non_proxied_udp，再检查已装的 WebRTC 控制扩展策略是否设为禁用。安卓 Chrome 与 iOS Safari 没有此开关，无候选多为环境拦截 STUN。",
                      "在实际要用的那个浏览器里刷新重测，以它的结果为准。",
-                     "仍无候选时，最后再换 Chrome/Edge 或 Firefox 对比，确认是不是当前浏览器/环境拦截了 STUN。"];
+                     "仍无候选时，最后再换一个浏览器对比，确认是不是当前浏览器/环境拦截了 STUN。"];
         setCheck("webrtc","unknown", conclusion("unknown", c0, fixW0));
         record("webrtc","unknown","WebRTC 泄漏",[],c0,fixW0);
         return;
@@ -738,18 +825,25 @@
           var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
           finish("fail",
             "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
-            ["浏览器侧关法（设置，不用装扩展）：Chrome 的设置界面没有 WebRTC 开关，但可用系统策略设置。Windows：以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。也可给 Chrome 快捷方式加启动参数 --webrtc-ip-handling-policy=disable_non_proxied_udp。",
-             "Firefox 改设置：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏、不想全关，把 media.peerconnection.ice.default_address_only 设为 true。",
-             "代理客户端开启 TUN/全局模式接管 UDP（一般在客户端模式/TUN 设置里），让 WebRTC 流量也走隧道。",
-             "以上都不方便时，才装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」。",
-             "手机浏览器多无此开关，优先用客户端 TUN 接管全部流量。",
+            [osFix("windows", "浏览器侧关法（设置，不用装扩展）：Chrome 的设置界面没有 WebRTC 开关，但可用系统策略设置。以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。也可给 Chrome 快捷方式加启动参数 --webrtc-ip-handling-policy=disable_non_proxied_udp。"),
+             osFix("macos", "浏览器侧关法（设置，不用装扩展）：Chrome 的设置界面没有 WebRTC 开关，但可用系统策略设置。在终端运行 defaults write com.google.Chrome WebRtcIPHandling -string \"disable_non_proxied_udp\"（Edge 把 com.google.Chrome 换成 com.microsoft.Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。"),
+             osFix("linux", "浏览器侧关法（设置，不用装扩展）：Chrome 的设置界面没有 WebRTC 开关，但可用策略文件。用 sudo 创建 /etc/opt/chrome/policies/managed/webrtc.json，内容写 {\"WebRtcIPHandling\":\"disable_non_proxied_udp\"}；重启浏览器后打开 chrome://policy 确认。也可给 Chrome 加启动参数 --webrtc-ip-handling-policy=disable_non_proxied_udp。"),
+             osFix("android", "安卓 Chrome 没有 WebRTC 关闭开关：优先让代理 App 以 TUN/VPN 全局接管（含 UDP），WebRTC 流量随之走隧道。Firefox 安卓版可改设置：地址栏输入 about:config（部分版本需 Nightly），把 media.peerconnection.enabled 设为 false。"),
+             osFix("ios", "iOS Safari 没有 WebRTC 关闭开关（iOS 上的 Chrome 同样受系统限制）：优先让 VPN 全局接管。iOS 上 WebRTC 候选多为中继/掩码地址、泄漏面较小，但仍以本页实测为准。"),
+             osFix("desktop", "Firefox 改设置：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏、不想全关，把 media.peerconnection.ice.default_address_only 设为 true。"),
+             "代理客户端/代理 App 开启 TUN/全局模式接管 UDP（一般在模式/TUN 设置里），让 WebRTC 流量也走隧道。",
+             osFix("desktop", "以上设置都不方便时，才装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」。"),
              "改完刷新本页重测，确认公网候选只剩出口 IP 或无公网候选。"]);
         });
       } else {
         var hostFix = hostReal.length ? [
-          "Firefox 先改设置：地址栏打开 about:config，把 media.peerconnection.ice.no_host 设为 true，隐藏本机候选。",
-          "Chrome/Edge 的设置界面没有 WebRTC 开关，用系统策略设置：Windows 以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。",
-          "以上设置都不方便时，最后才装 WebRTC 控制扩展并开启本地 IP 掩码。",
+          osFix("windows", "Chrome/Edge 的设置界面没有 WebRTC 开关，用系统策略设置：以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。"),
+          osFix("macos", "Chrome/Edge 的设置界面没有 WebRTC 开关，用系统策略设置：在终端运行 defaults write com.google.Chrome WebRtcIPHandling -string \"disable_non_proxied_udp\"（Edge 把 com.google.Chrome 换成 com.microsoft.Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy）确认。"),
+          osFix("linux", "Chrome 的设置界面没有 WebRTC 开关，用策略文件：以 sudo 创建 /etc/opt/chrome/policies/managed/webrtc.json，内容写 {\"WebRtcIPHandling\":\"disable_non_proxied_udp\"}；重启浏览器后打开 chrome://policy 确认。"),
+          osFix("android", "安卓 Chrome 没有 WebRTC 关闭开关：靠代理 App 的 TUN/VPN 全局接管（含 UDP）；Firefox 安卓版可打开 about:config（部分版本需 Nightly），把 media.peerconnection.ice.no_host 设为 true。"),
+          osFix("ios", "iOS Safari 没有 WebRTC 关闭开关：靠 VPN 全局接管。iOS 上候选多为中继/掩码地址、泄漏面较小，仍以实测为准。"),
+          osFix("desktop", "Firefox 改设置：地址栏打开 about:config，把 media.peerconnection.ice.no_host 设为 true，隐藏本机候选。"),
+          osFix("desktop", "以上设置都不方便时，最后才装 WebRTC 控制扩展并开启本地 IP 掩码。"),
           "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。"
         ] : [];
         if (srflx.length){
@@ -800,11 +894,18 @@
       } else {
         level = "warn";
         notes.push("设备时区与出口相差 " + (Math.round(diffH*10)/10) + " 小时，网站一眼能看出设备不在出口所在地。");
-        tzFix.push("时区先改系统设置（服务器/节点改不了：时区是网站用 JavaScript 向浏览器问的，浏览器按设备系统回答）：Windows「设置 → 时间和语言 → 日期和时间」关闭「自动设置时区」后手动选出口地时区；macOS「系统设置 → 通用 → 日期与时间」关闭自动设置后选出口城市；手机「设置 → 日期和时间」关掉自动设置后手动选。注意这会影响全机闹钟、日历等时间显示，只在需要时切。");
-        tzFix.push("不想改系统时区时，在电脑浏览器新建专用配置隔离日常使用：Chrome/Edge 点头像/个人资料 → 添加/管理个人资料，新建一个只用于该出口的配置。");
-        tzFix.push("浏览器无原生时区开关，最后才在该专用配置里装时区修改扩展，把时区设为出口城市时区" +
+        var tzNote = "改系统时区（服务器/节点改不了：时区是网站用 JavaScript 向浏览器问的，浏览器按设备系统回答）：";
+        var tzWarn = "注意这会影响全机闹钟、日历等时间显示，只在需要时切。";
+        tzFix.push(osFix("windows", tzNote + "设置 → 时间和语言 → 日期和时间，关闭「自动设置时区」后手动选出口地时区。" + tzWarn));
+        tzFix.push(osFix("macos", tzNote + "系统设置 → 通用 → 日期与时间，关闭自动设置时区后选出口城市。" + tzWarn));
+        tzFix.push(osFix("linux", tzNote + "系统设置 → 日期和时间（GNOME/KDE）关闭自动时区后选出口城市；或在终端运行 sudo timedatectl set-timezone " +
+                 (exit.tzId || "Asia/Tokyo") + "。" + tzWarn));
+        tzFix.push(osFix("android", tzNote + "设置 → 系统 → 日期和时间（部分机型在「通用管理/更多设置 → 日期和时间」），关闭自动时区后手动选出口地时区。" + tzWarn));
+        tzFix.push(osFix("ios", tzNote + "设置 → 通用 → 日期与时间，关闭「自动设置」后选出口城市。" + tzWarn));
+        tzFix.push(osFix("desktop", "不想改系统时区时，在电脑浏览器新建专用配置隔离日常使用：Chrome/Edge 点头像/个人资料 → 添加/管理个人资料，新建一个只用于该出口的配置。"));
+        tzFix.push(osFix("desktop", "浏览器无原生时区开关，最后才在该专用配置里装时区修改扩展，把时区设为出口城市时区" +
                  (exit.tzId ? "（本页出口是 " + exit.tzId + "）" : "（如 America/Los_Angeles、Asia/Tokyo）") +
-                 "；选城市名不要选固定偏移，夏令时会自动处理。日常配置不受影响。");
+                 "；选城市名不要选固定偏移，夏令时会自动处理。日常配置不受影响。"));
       }
     }
     if (exit && exit.cc && COUNTRY_LANG[exit.cc] && primary){
@@ -815,7 +916,7 @@
         notes.push("系统语言（" + langs[0] + "）不是出口地区（" + (exit.country || exit.cc) + "）的常见语言——这是信号不一致，不是泄漏，中文系统配海外出口很常见。");
         var LANG_NAME = {en:"English", ja:"日本語", zh:"中文", ko:"한국어", de:"Deutsch", fr:"Français", es:"Español", pt:"Português", ru:"Русский", nl:"Nederlands", it:"Italiano"};
         var wantLang = LANG_NAME[COUNTRY_LANG[exit.cc][0]] || COUNTRY_LANG[exit.cc][0];
-        langFix.push("语言先改浏览器设置：Chrome「设置 → 语言」、Edge「设置 → 语言」、Firefox「设置 → 常规 → 语言」，把出口地区常用语言「" + wantLang + "」移到首选语言第一位（Accept-Language 顺序随之改变）；不想影响日常浏览时，只在专用浏览器配置里这样设。");
+        langFix.push("语言先改浏览器设置：Chrome「设置 → 语言」、Edge「设置 → 语言」、Firefox「设置 → 常规 → 语言」，把出口地区常用语言「" + wantLang + "」移到首选语言第一位（Accept-Language 顺序随之改变）；不想影响日常浏览时，只在专用浏览器配置里这样设。手机浏览器多跟随系统语言，要改在系统语言设置里改。");
       }
     }
     fix = langFix.concat(tzFix);
@@ -878,6 +979,8 @@
     out.push("");
     out.push("- 检测时间：" + stamp + "（设备本地时间）");
     out.push("- 预期出口：" + expText);
+    out.push("- 设备系统：" + (CURRENT_OS === "unknown" ? "未识别" : OS_NAME[CURRENT_OS]) +
+             "（处理步骤按此系统优先排序）");
     out.push("- 结论：" + $("#verdictBig").textContent);
     out.push("");
     ["exit","ipv6","dns","webrtc","consistency","drill"].forEach(function(k){
@@ -887,8 +990,20 @@
       r.lines.forEach(function(l){ out.push("- " + l); });
       out.push("- 判定：" + r.conclusion);
       if (r.fix && r.fix.length){
-        out.push("- 处理方式（先用设置，扩展/工具放最后）：");
-        r.fix.forEach(function(s, i){ out.push("  " + (i+1) + ". " + s); });
+        out.push("- 处理方式（先用设置，扩展/工具放最后" +
+                 (CURRENT_OS !== "unknown" ? "；当前系统 " + OS_NAME[CURRENT_OS] + " 优先" : "") + "）：");
+        var parts = orderedFix(r.fix), n = 0;
+        function reportStep(s){
+          n++;
+          var tag = !s.os ? "" : s.os === CURRENT_OS
+            ? "【你当前系统 · " + OS_NAME[s.os] + "】" : "【" + OS_NAME[s.os] + "】";
+          out.push("  " + n + ". " + tag + s.text);
+        }
+        parts.main.forEach(reportStep);
+        if (parts.other.length){
+          out.push("  其它系统的做法：");
+          parts.other.forEach(reportStep);
+        }
       }
       out.push("");
     });
