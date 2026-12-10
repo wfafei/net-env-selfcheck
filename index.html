@@ -601,7 +601,7 @@
           var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
           finish("fail",
             "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
-            ["Chrome/Edge：装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」；或在代理客户端开启 TUN/全局接管 UDP。",
+            ["浏览器侧关法：Chrome/Edge 没有原生开关，装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」；或在代理客户端开启 TUN/全局接管 UDP。",
              "Firefox：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏可把 media.peerconnection.ice.default_address_only 设为 true。",
              "手机浏览器多无此开关，优先用客户端 TUN 模式接管全部流量。",
              "改完刷新本页重测，确认公网候选只剩出口 IP 或无公网候选。"]);
@@ -610,7 +610,8 @@
         var hostFix = hostReal.length ? [
           "公网地址未泄漏，局域网地址暴露风险较低，可先保持现状。",
           "介意的话：Chrome/Edge 装 WebRTC 控制扩展并开启本地 IP 掩码；Firefox 在 about:config 把 media.peerconnection.ice.no_host 设为 true。",
-          "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。"
+          "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。",
+          "本项只是局域网地址暴露、公网未泄漏；若出现公网泄漏，浏览器侧关法是：Chrome/Edge 用 WebRTC 控制扩展设为「禁用非代理 UDP」，Firefox 在 about:config 把 media.peerconnection.enabled 设为 false。"
         ] : [];
         if (srflx.length){
           finish(hostReal.length ? "warn" : "pass", "WebRTC 公网候选与出口 IP 一致" +
