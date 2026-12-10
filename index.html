@@ -565,7 +565,7 @@
         var c0 = r.error ? ("未能收集 ICE 候选（" + r.error + "）。")
                          : "未收集到任何 ICE 候选——WebRTC 可能被浏览器/扩展禁用，或当前环境拦截了 STUN。无候选即无从泄漏，但也不能据此断言其它浏览器同样干净。";
         state.webrtc = {srflx:[], host:[]};
-        var fixW0 = ["先查当前浏览器设置：Firefox 打开 about:config，确认 media.peerconnection.enabled 不是 false（false 即已禁用 WebRTC，无候选属正常）；Chrome/Edge 无原生 WebRTC 开关，检查已装的 WebRTC 控制扩展策略是否设为禁用。",
+        var fixW0 = ["先查当前浏览器设置：Firefox 打开 about:config，确认 media.peerconnection.enabled 不是 false（false 即已禁用 WebRTC，无候选属正常）；Chrome/Edge 的设置界面没有 WebRTC 开关，打开 chrome://policy（Edge 为 edge://policy）看 WebRtcIPHandling 策略是否已设为 disable_non_proxied_udp，再检查已装的 WebRTC 控制扩展策略是否设为禁用。",
                      "在实际要用的那个浏览器里刷新重测，以它的结果为准。",
                      "仍无候选时，最后再换 Chrome/Edge 或 Firefox 对比，确认是不是当前浏览器/环境拦截了 STUN。"];
         setCheck("webrtc","unknown", conclusion("unknown", c0, fixW0));
@@ -600,17 +600,18 @@
           var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
           finish("fail",
             "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
-            ["Firefox 先改设置：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底关闭 WebRTC；只想防泄漏、不想全关，把 media.peerconnection.ice.default_address_only 设为 true。",
-             "Chrome/Edge 无原生 WebRTC 开关：先改代理客户端设置，开启 TUN/全局模式接管 UDP（一般在客户端模式/TUN 设置里），让 WebRTC 流量也走隧道；手机浏览器多无开关，同样优先用客户端 TUN 设置接管全部流量。",
-             "以上设置都做不到时，最后才装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」。",
+            ["浏览器侧关法（设置，不用装扩展）：Chrome 的设置界面没有 WebRTC 开关，但可用系统策略设置。Windows：以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。也可给 Chrome 快捷方式加启动参数 --webrtc-ip-handling-policy=disable_non_proxied_udp。",
+             "Firefox 改设置：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏、不想全关，把 media.peerconnection.ice.default_address_only 设为 true。",
+             "代理客户端开启 TUN/全局模式接管 UDP（一般在客户端模式/TUN 设置里），让 WebRTC 流量也走隧道。",
+             "以上都不方便时，才装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」。",
+             "手机浏览器多无此开关，优先用客户端 TUN 接管全部流量。",
              "改完刷新本页重测，确认公网候选只剩出口 IP 或无公网候选。"]);
         });
       } else {
         var hostFix = hostReal.length ? [
-          "公网地址未泄漏，局域网地址暴露风险较低，可先保持现状。",
-          "Firefox 先改设置：about:config 把 media.peerconnection.ice.no_host 设为 true，隐藏本机候选。",
-          "Chrome/Edge 无原生本地 IP 掩码开关：介意时最后才装 WebRTC 控制扩展并开启本地 IP 掩码。",
-          "若以后出现公网泄漏，同样先用设置：Firefox 在 about:config 把 media.peerconnection.enabled 设为 false（或 media.peerconnection.ice.default_address_only 设为 true）；Chrome/Edge 先开客户端 TUN/全局接管 UDP，无原生开关且 TUN 用不了时才用扩展设「禁用非代理 UDP」。",
+          "Firefox 先改设置：地址栏打开 about:config，把 media.peerconnection.ice.no_host 设为 true，隐藏本机候选。",
+          "Chrome/Edge 的设置界面没有 WebRTC 开关，用系统策略设置：Windows 以管理员身份打开命令提示符，运行 reg add \"HKLM\\SOFTWARE\\Policies\\Google\\Chrome\" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f（Edge 把路径换成 HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge）；重启浏览器后打开 chrome://policy（Edge 为 edge://policy），确认 WebRtcIPHandling 显示 disable_non_proxied_udp。",
+          "以上设置都不方便时，最后才装 WebRTC 控制扩展并开启本地 IP 掩码。",
           "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。"
         ] : [];
         if (srflx.length){
