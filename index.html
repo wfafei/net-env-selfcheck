@@ -222,6 +222,25 @@
   }
   .other-os summary:hover{color:var(--ink)}
   .other-os .fix-steps{padding-bottom:14px}
+  .fix-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+  .go-link,.copy-chip{
+    display:inline-flex;align-items:center;gap:6px;min-height:40px;
+    padding:8px 13px;border-radius:999px;font-size:12.5px;font-weight:700;
+    line-height:1.35;text-decoration:none;cursor:pointer;max-width:100%;
+    overflow-wrap:anywhere;text-align:left;
+    transition:background .15s ease,border-color .15s ease,color .15s ease;
+  }
+  .go-link{background:var(--accent);border:1px solid var(--accent);color:var(--accent-ink)}
+  .go-link:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+  .copy-chip{background:var(--panel);border:1px solid var(--line);color:var(--accent-strong)}
+  .copy-chip:hover{border-color:var(--accent);background:var(--accent-soft)}
+  .copy-chip.copied{background:var(--pass-bg);border-color:transparent;color:var(--pass)}
+  .manual-copy{flex:1 1 100%;display:grid;gap:6px;margin-top:2px}
+  .manual-copy input{
+    width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--accent);
+    background:var(--code-bg);color:var(--code-ink);font-family:var(--mono);font-size:12.5px;
+  }
+  .manual-copy span{font-size:12.5px;color:var(--muted)}
   ul.plain{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
   .drill-steps{margin:0;padding-left:20px;font-size:14px;display:grid;gap:6px}
   .drill-result{margin-top:14px;border-radius:12px;padding:13px 15px;font-size:14px;line-height:1.65;display:none}
@@ -488,11 +507,153 @@
       return '<span class="os-tag">你当前系统 · ' + OS_NAME[s.os] + "</span>";
     return '<span class="os-tag other">' + OS_NAME[s.os] + "</span>";
   }
+  /* ---------- 处理步骤直达入口：外链新窗口，内部页/命令一键复制 ---------- */
+  var EXT_LINKS = {
+    webrtcChrome:{label:"WebRTC Network Limiter · Chrome 商店 ↗",
+      href:"https://chromewebstore.google.com/detail/webrtc-network-limiter/npeicpdbkakmehahjeeohfdhnlpdklia"},
+    webrtcFirefox:{label:"Disable WebRTC · Firefox 附加组件 ↗",
+      href:"https://addons.mozilla.org/en-US/firefox/addon/disable-webrtc/"},
+    tzChrome:{label:"Change Timezone (Time Shift) · Chrome 商店 ↗",
+      href:"https://chromewebstore.google.com/detail/change-timezone-time-shif/nbofeaabhknfdcpoddmfckpokmncimpj"},
+    tzFirefox:{label:"Change Timezone (Time Shift) · Firefox 附加组件 ↗",
+      href:"https://addons.mozilla.org/en-US/firefox/addon/change-timezone-time-shift/"}
+  };
+  var CMD_PATTERNS = [
+    {re:/reg add "[^"]+" \/v WebRtcIPHandling \/t REG_SZ \/d disable_non_proxied_udp \/f/, label:"复制命令"},
+    {re:/defaults write com\.(?:google\.Chrome|microsoft\.Edge) WebRtcIPHandling -string "disable_non_proxied_udp"/, label:"复制命令"},
+    {re:/sudo sysctl -w net\.ipv6\.conf\.all\.disable_ipv6=1/, label:"复制命令"},
+    {re:/sudo timedatectl set-timezone [A-Za-z0-9_+\/-]+/, label:"复制命令"},
+    {re:/sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder/, label:"复制命令"},
+    {re:/ipconfig \/flushdns/, label:"复制 ipconfig /flushdns"},
+    {re:/\{"WebRtcIPHandling":"disable_non_proxied_udp"\}/, label:"复制策略 JSON"},
+    {re:/--webrtc-ip-handling-policy=disable_non_proxied_udp/, label:"复制启动参数"},
+    {re:/HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient/, label:"复制注册表路径"},
+    {re:/\/etc\/opt\/chrome\/policies\/managed\/webrtc\.json/, label:"复制策略文件路径"},
+    {re:/resolvectl status/, label:"复制 resolvectl status"},
+    {re:/ip -6 addr/, label:"复制 ip -6 addr"}
+  ];
+  function stepActions(s){
+    var text = s.text, actions = [], seen = {};
+    function addLink(link){
+      if (seen[link.href]) return; seen[link.href] = true;
+      actions.push({type:"link", label:link.label, href:link.href});
+    }
+    function addCopy(label, value, kind){
+      if (!value || seen["copy:" + value]) return; seen["copy:" + value] = true;
+      actions.push({type:"copy", label:label, value:value, kind:kind || "cmd"});
+    }
+    if (/WebRTC (Network Limiter|控制扩展)/.test(text)){
+      addLink(EXT_LINKS.webrtcChrome);
+      addLink(EXT_LINKS.webrtcFirefox);
+    }
+    if (text.indexOf("时区修改扩展") > -1){
+      addLink(EXT_LINKS.tzChrome);
+      addLink(EXT_LINKS.tzFirefox);
+    }
+    CMD_PATTERNS.forEach(function(p){
+      var m = text.match(p.re);
+      if (m) addCopy(p.label, m[0]);
+    });
+    // 文案里只写了「Edge 把路径换成…」的，备好 Edge 版完整命令可直接复制
+    if (text.indexOf('reg add "HKLM\\SOFTWARE\\Policies\\Google\\Chrome"') > -1 &&
+        text.indexOf("HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge") > -1)
+      addCopy("复制 Edge 版命令",
+        'reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f');
+    if (text.indexOf("defaults write com.google.Chrome") > -1 &&
+        text.indexOf("com.microsoft.Edge") > -1)
+      addCopy("复制 Edge 版命令",
+        'defaults write com.microsoft.Edge WebRtcIPHandling -string "disable_non_proxied_udp"');
+    ["chrome://policy", "edge://policy", "about:config"].forEach(function(addr){
+      if (text.indexOf(addr) > -1) addCopy("复制 " + addr, addr, "addr");
+    });
+    // 浏览器设置页无法从网页直接跳转，给地址复制入口（粘贴到地址栏打开）
+    if (text.indexOf("浏览器安全 DNS 设置") > -1){
+      addCopy("复制 Chrome 安全设置地址", "chrome://settings/security", "addr");
+      addCopy("复制 Edge 隐私设置地址", "edge://settings/privacy", "addr");
+      addCopy("复制 Firefox 隐私设置地址", "about:preferences#privacy", "addr");
+    }
+    if (text.indexOf("语言先改浏览器设置") > -1){
+      addCopy("复制 Chrome 语言设置地址", "chrome://settings/languages", "addr");
+      addCopy("复制 Edge 语言设置地址", "edge://settings/languages", "addr");
+      addCopy("复制 Firefox 常规设置地址", "about:preferences#general", "addr");
+    }
+    if (text.indexOf("新建专用配置") > -1 || text.indexOf("专用配置隔离") > -1){
+      addCopy("复制 Chrome 个人资料设置地址", "chrome://settings/manageProfile", "addr");
+      addCopy("复制 Edge 个人资料设置地址", "edge://settings/profiles", "addr");
+      addCopy("复制 Firefox 配置管理地址", "about:profiles", "addr");
+    }
+    return actions;
+  }
+  function actionsHTML(s){
+    var actions = stepActions(s);
+    if (!actions.length) return "";
+    var h = '<div class="fix-actions">';
+    actions.forEach(function(a){
+      if (a.type === "link")
+        h += '<a class="go-link" href="' + esc(a.href) + '" target="_blank" rel="noopener noreferrer">' +
+             esc(a.label) + "</a>";
+      else
+        h += '<button class="copy-chip" type="button" data-copy="' + esc(a.value) +
+             '" data-kind="' + esc(a.kind) + '">⧉ ' + esc(a.label) + "</button>";
+    });
+    return h + "</div>";
+  }
   function fixListHTML(steps){
     var h = '<ol class="fix-steps">';
-    steps.forEach(function(s){ h += "<li>" + osTag(s) + codeify(s.text) + "</li>"; });
+    steps.forEach(function(s){
+      h += "<li>" + osTag(s) + codeify(s.text) + actionsHTML(s) + "</li>";
+    });
     return h + "</ol>";
   }
+  /* 复制：优先 Clipboard API；file:// 等不可用时降级 execCommand，
+     再不行把文本选中展示出来，提示手动复制 */
+  function copyFeedback(btn, ok){
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = ok
+      ? (btn.dataset.kind === "addr" ? "✓ 已复制，粘贴到地址栏打开" : "✓ 已复制")
+      : "已选中，请手动复制";
+    btn.classList.toggle("copied", !!ok);
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(function(){
+      btn.textContent = btn.dataset.label;
+      btn.classList.remove("copied");
+    }, 3000);
+  }
+  function manualCopy(btn, text){
+    var box = btn.parentNode.querySelector(".manual-copy");
+    if (!box){
+      box = document.createElement("div");
+      box.className = "manual-copy";
+      box.innerHTML = '<input type="text" readonly aria-label="待复制文本">' +
+                      "<span>已选中上面的文本，按 Ctrl+C（Mac 为 Cmd+C）手动复制。</span>";
+      btn.parentNode.appendChild(box);
+    }
+    var input = box.querySelector("input");
+    input.value = text;
+    input.focus(); input.select();
+    try{ input.setSelectionRange(0, text.length); }catch(e){}
+    copyFeedback(btn, false);
+  }
+  function copyText(btn, text){
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      var ok = false;
+      try{ ok = document.execCommand("copy"); }catch(e){}
+      document.body.removeChild(ta);
+      if (ok) copyFeedback(btn, true); else manualCopy(btn, text);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ copyFeedback(btn, true); }, fallback);
+    } else fallback();
+  }
+  document.addEventListener("click", function(ev){
+    var btn = ev.target.closest ? ev.target.closest(".copy-chip") : null;
+    if (btn) copyText(btn, btn.dataset.copy || "");
+  });
   function fixHTML(fix){
     var parts = orderedFix(fix);
     if (!parts.main.length && !parts.other.length) return "";
@@ -967,6 +1128,20 @@
     $("#dlBtn").disabled = false;
   }
 
+  /* 报告里：外链保留 Markdown 链接，内部页/命令保留代码格式 */
+  var REPORT_CODE_RE = /(reg add "[^"]+" \/v WebRtcIPHandling \/t REG_SZ \/d disable_non_proxied_udp \/f|defaults write com\.(?:google\.Chrome|microsoft\.Edge) WebRtcIPHandling -string "disable_non_proxied_udp"|sudo sysctl -w net\.ipv6\.conf\.all\.disable_ipv6=1|sudo timedatectl set-timezone [A-Za-z0-9_+\/-]+|sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder|\{"WebRtcIPHandling":"disable_non_proxied_udp"\}|\/etc\/opt\/chrome\/policies\/managed\/webrtc\.json|\/etc\/resolv\.conf|HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient|HKLM\\SOFTWARE\\Policies\\(?:Google\\Chrome|Microsoft\\Edge)|--webrtc-ip-handling-policy=disable_non_proxied_udp|media\.peerconnection(?:\.ice\.(?:default_address_only|no_host)|\.enabled)?|chrome:\/\/[a-z\/]+|edge:\/\/[a-z\/]+|about:(?:config|preferences#[a-z]+|profiles)|ipconfig \/flushdns|resolvectl status|ip -6 addr|systemd-resolved|DisableSmartNameResolution|disable_non_proxied_udp|WebRtcIPHandling)/g;
+  function reportStepText(s){
+    var text = s.text.replace(REPORT_CODE_RE, "`$1`");
+    var extra = [];
+    stepActions(s).forEach(function(a){
+      if (a.type === "link")
+        extra.push("[" + a.label.replace(/\s*↗$/, "") + "](" + a.href + ")");
+      else if (s.text.indexOf(a.value) < 0)
+        extra.push(a.label + " `" + a.value + "`");
+    });
+    if (extra.length) text += " 直达/备查：" + extra.join("；") + "。";
+    return text;
+  }
   function buildReport(){
     var now = state.doneAt ? new Date(state.doneAt) : new Date();
     var pad = function(n){ return (n<10?"0":"") + n; };
@@ -997,7 +1172,7 @@
           n++;
           var tag = !s.os ? "" : s.os === CURRENT_OS
             ? "【你当前系统 · " + OS_NAME[s.os] + "】" : "【" + OS_NAME[s.os] + "】";
-          out.push("  " + n + ". " + tag + s.text);
+          out.push("  " + n + ". " + tag + reportStepText(s));
         }
         parts.main.forEach(reportStep);
         if (parts.other.length){
