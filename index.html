@@ -101,8 +101,9 @@
   .mono{font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
   .conclusion{margin:12px 0 0;font-size:14px}
   .conclusion b.pass{color:var(--pass)} .conclusion b.warn{color:var(--warn)} .conclusion b.fail{color:var(--fail)}
-  .fix{margin:8px 0 0;font-size:13.5px;color:var(--muted)}
-  .fix::before{content:"处理：";font-weight:700;color:var(--ink)}
+  .fix{margin-top:12px}
+  .fix-title{margin:0 0 6px;font-size:13.5px;font-weight:700}
+  .fix-steps{margin:0;padding-left:20px;font-size:13.5px;display:grid;gap:4px}
   ul.plain{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
   .drill-steps{margin:12px 0 0;padding-left:20px;font-size:14px;display:grid;gap:6px}
   .drill-result{margin-top:12px;border-radius:10px;padding:12px 14px;font-size:14px;display:none}
@@ -283,13 +284,24 @@
     return h + "</dl>";
   }
   function mono(s){ return '<span class="mono">' + esc(s) + "</span>"; }
+  function fixSteps(fix){
+    if (!fix) return [];
+    var steps = Array.isArray(fix) ? fix : [fix];
+    return steps.filter(function(s){ return !!s; });
+  }
+  function fixHTML(fix){
+    var steps = fixSteps(fix);
+    if (!steps.length) return "";
+    var h = '<div class="fix"><p class="fix-title">处理方式</p><ol class="fix-steps">';
+    steps.forEach(function(s){ h += "<li>" + esc(s) + "</li>"; });
+    return h + "</ol></div>";
+  }
   function conclusion(level, text, fix){
     var h = '<p class="conclusion"><b class="' + level + '">' + esc(WORD[level]) + "：</b>" + esc(text) + "</p>";
-    if (fix) h += '<p class="fix">' + esc(fix) + "</p>";
-    return h;
+    return h + fixHTML(fix);
   }
   function record(key, level, title, lines, concl, fix){
-    state.results[key] = {level:level, title:title, lines:lines, conclusion:concl, fix:fix || ""};
+    state.results[key] = {level:level, title:title, lines:lines, conclusion:concl, fix:fixSteps(fix)};
   }
 
   function fetchT(url, ms, asText){
@@ -342,8 +354,11 @@
         var primaryIp = v4 || (geo && geo.ip) || (leak.ok && leak.v.ip) || cfIp;
         if (!primaryIp){
           state.exit = null;
-          setCheck("exit","unknown", conclusion("unknown","所有回显服务都无响应，无法确认出口。可能是当前已断网，或检测服务被拦截。","先确认能正常打开网页，再重测。"));
-          record("exit","unknown","出口 IP 与地理",[],"所有回显服务无响应，未测得。","确认联网后重测。");
+          var fixU = ["先确认当前能正常打开任意网页，排除断网。",
+                      "打开代理客户端，确认已连接且选对节点，刷新本页后重测。",
+                      "若只有本页探针无响应，换一个浏览器或网络再测，排除探针域名被规则拦截。"];
+          setCheck("exit","unknown", conclusion("unknown","所有回显服务都无响应，无法确认出口。可能是当前已断网，或检测服务被拦截。", fixU));
+          record("exit","unknown","出口 IP 与地理",[],"所有回显服务无响应，未测得。", fixU);
           return;
         }
         var country = geo ? geo.country : (leak.ok ? leak.v.country_name : null);
@@ -367,15 +382,21 @@
         rows.push(["往返耗时", "约 " + Math.max(1, Math.round((Date.now()-t0)/4)) + " ms（四路并行粗测）"]);
 
         var lines = rows.map(function(r){ return r[0] + "：" + r[1].replace(/<[^>]+>/g,""); });
-        var level = "pass", concl, fix = "";
+        var level = "pass", concl, fix = [];
         var isCloud = org ? CLOUD_ORG.test(org) : false;
         if (state.expected && cc && cc !== state.expected){
           level = "fail";
           concl = "出口在" + (country || cc) + "，与预期地区不符。本页流量没有走你以为的那条出口（分流模式下先确认本页域名应走哪条）。";
-          fix = "核对客户端分流规则与当前节点；若本页本就该走默认直出，把预期地区改成实际出口再测。";
+          fix = ["打开代理客户端，确认已连接（不是仅打开软件），并核对当前选中的节点地区是否为预期地区。",
+                 "若是分流模式，确认本页域名走的出口——它可能走默认直出，不代表指定域名的出口；预期地区应按本页流量应走的出口选。若本页本就该走默认直出，把预期地区改成实际出口再测。",
+                 "切换到正确节点后刷新本页，重新自检。",
+                 "若出口是机房 IP 且目标服务对机房 IP 敏感，改用住宅类出口再测。"];
         } else if (cfLoc && cc && cfLoc !== cc){
           level = "warn";
           concl = "两家服务对出口国家的判定不一致（" + cc + " vs " + cfLoc + "），可能是 IP 地理库差异或多出口负载均衡。";
+          fix = ["先重测一次，排除多出口负载均衡造成的偶然不一致。",
+                 "若每次判定都不同，检查客户端是否同时启用了多条出口或负载均衡，固定为单节点后重测。",
+                 "以多家服务中一致的判定为准；仍不一致时换一个节点再测。"];
         } else if (state.expected && cc === state.expected){
           concl = "出口在" + (country || cc) + "，与预期一致" + (isCloud ? "；所属网络带云厂商/机房特征。" : "。");
         } else {
@@ -397,8 +418,10 @@
         if (!state.exit){
           // IPv4 出口都没测得时，api6 无响应可能只是断网/被拦截，不能当作无 IPv6
           var cU = "IPv6 探针无响应，且 IPv4 出口也未测得——无法区分是真没有 IPv6，还是当前断网/探针被拦截。";
-          setCheck("ipv6","unknown", kv([["IPv6 出口","未探到（无法确认）"]]) + conclusion("unknown", cU, "确认联网且出口项能测得后重测。"));
-          record("ipv6","unknown","IPv6 泄漏",["IPv6 出口：未探到（无法确认）"],cU,"确认联网后重测。");
+          var fixU6 = ["先确认能正常打开网页、代理客户端已连接。",
+                       "刷新本页重测，让出口项先测得结果，再看 IPv6 项。"];
+          setCheck("ipv6","unknown", kv([["IPv6 出口","未探到（无法确认）"]]) + conclusion("unknown", cU, fixU6));
+          record("ipv6","unknown","IPv6 泄漏",["IPv6 出口：未探到（无法确认）"],cU,fixU6);
           return;
         }
         var concl = "IPv4 出口正常、但没有探到 IPv6 出口。这条网络上 IPv6 要么未启用、要么已被隧道接管，没有 IPv6 绕行通道。";
@@ -415,18 +438,21 @@
                     ["IPv6 地理", esc([v6country, g && g.city].filter(Boolean).join(" · ") || "未知") + (v6cc ? "（" + esc(v6cc) + "）" : "")]];
         if (v6org) rows.push(["所属网络", esc(v6org)]);
         var exitCc = state.exit && state.exit.cc;
-        var level, concl, fix = "";
+        var level, concl, fix = [];
+        var fixV6 = ["优先在代理客户端开启 IPv6 隧道/接管（选项名可能是「IPv6 转发」「接管 IPv6」），让 IPv6 也走隧道。",
+                     "若客户端不支持，在系统里禁用 IPv6：Windows 打开「网络连接 → 适配器属性」，取消勾选「Internet 协议版本 6 (TCP/IPv6)」；或在路由器里关闭 IPv6。",
+                     "改完刷新本页重测，确认 IPv6 出口消失，或与 IPv4 出口同地区。"];
         if (exitCc && v6cc && v6cc !== exitCc){
           level = "fail";
           concl = "IPv6 出口在" + (v6country || v6cc) + "，与 IPv4 出口（" + exitCc + "）不在同一地区——IPv6 很可能绕过隧道直出，真实地区已暴露。";
-          fix = "在客户端开启 IPv6 转发/接管，或在系统与路由器上禁用 IPv6，再重测。";
+          fix = fixV6;
         } else if (exitCc && v6cc === exitCc){
           level = "pass";
           concl = "有 IPv6 出口且与 IPv4 出口同地区（" + v6cc + "），未见绕行。";
         } else {
           level = "warn";
           concl = "探到 IPv6 出口，但地理未能确认，无法与 IPv4 出口比对。";
-          fix = "重测一次；若不需要 IPv6，可直接禁用以消除这条通道。";
+          fix = ["先重测一次，确认 IPv6 地理。"].concat(fixV6);
         }
         setCheck("ipv6", level, kv(rows) + conclusion(level, concl, fix));
         record("ipv6", level, "IPv6 泄漏",
@@ -454,8 +480,10 @@
       state.dns = list;
       if (!list.length){
         var c0 = "DNS 探针无响应，未测得解析器。";
-        setCheck("dns","unknown", conclusion("unknown", c0, "重测一次；多次无响应可能是该探针域名被规则拦截。"));
-        record("dns","unknown","DNS 泄漏",[],c0,"重测。");
+        var fixD0 = ["先确认能正常打开网页、代理客户端已连接，刷新本页重测。",
+                     "多次无响应可能是探针域名被分流规则拦截，换一个浏览器或暂时切全局模式再测。"];
+        setCheck("dns","unknown", conclusion("unknown", c0, fixD0));
+        record("dns","unknown","DNS 泄漏",[],c0,fixD0);
         return;
       }
       var rows = list.map(function(d, idx){
@@ -465,21 +493,28 @@
       var exitCc = state.exit && state.exit.cc;
       var foreign = list.filter(function(d){ return exitCountry && d.country && d.country !== exitCountry; });
       var foreignPrivate = foreign.filter(function(d){ return !PUBLIC_DNS.test(d.org); });
-      var level, concl, fix = "";
+      var level, concl, fix = [];
       if (!exitCountry){
         level = "warn"; concl = "已测得解析器，但出口地理未知，无法比对是否同地区。";
+        fix = ["先重测，让出口项先测得地理，再比对解析器地区。",
+               "若出口始终测不到，检查代理客户端是否已连接、节点是否选对，刷新本页重测。"];
       } else if (!foreign.length){
         level = "pass"; concl = "解析器与出口同在" + exitCountry + "，未见 DNS 泄漏。";
       } else if (!foreignPrivate.length){
         level = "warn";
         concl = "解析器在" + foreign.map(function(d){return d.country;}).join("、") + "，与出口（" + exitCountry + "）不同地区，但属于公共 DNS（" +
                 foreign.map(function(d){return d.org;}).join("、") + "）——多为客户端指定的公共解析，不等于运营商泄漏，不过地理信号不自洽。";
-        fix = "想让信号自洽，可把客户端 DNS 改为随隧道走、或用出口地区的解析器。";
+        fix = ["在代理客户端开启「远程 DNS/远端解析」，或把 DoH 指向出口地区的解析器，让解析地与出口一致。",
+               "检查浏览器自带的安全 DNS：关闭它，或改成与出口一致的 DoH，避免浏览器绕过客户端单独解析。",
+               "改完清除 DNS 缓存（Windows 在终端运行 ipconfig /flushdns），刷新本页重测。"];
       } else {
         level = "fail";
         concl = "解析器在" + foreignPrivate.map(function(d){return d.country + "（" + (d.org || d.ip) + "）";}).join("、") +
                 "，与出口（" + exitCountry + (exitCc ? "/" + exitCc : "") + "）不在同一地区且非公共 DNS——DNS 查询很可能绕过隧道，真实地区可被解析器位置暴露。";
-        fix = "在客户端开启「DNS 随隧道/远程 DNS」或 TUN 模式接管 DNS，并关掉浏览器自带的独立 DoH（或让它也走隧道），再重测。";
+        fix = ["在代理客户端开启「远程 DNS/远端解析」或 TUN 模式接管 DNS，或把 DoH 指向出口地区的解析器。",
+               "关闭浏览器自带的安全 DNS，或将其 DoH 改为与出口一致，防止浏览器单独解析绕过隧道。",
+               "Windows 再关闭「智能多宿主名称解析」：组策略「计算机配置 → 管理模板 → 网络 → DNS 客户端 → 关闭智能多宿主名称解析」设为已启用。",
+               "清除 DNS 缓存（Windows 运行 ipconfig /flushdns）后刷新本页重测，确认解析器与出口同地区。"];
       }
       setCheck("dns", level, kv(rows) + conclusion(level, concl, fix));
       record("dns", level, "DNS 泄漏",
@@ -531,8 +566,11 @@
         var c0 = r.error ? ("未能收集 ICE 候选（" + r.error + "）。")
                          : "未收集到任何 ICE 候选——WebRTC 可能被浏览器/扩展禁用，或当前环境拦截了 STUN。无候选即无从泄漏，但也不能据此断言其它浏览器同样干净。";
         state.webrtc = {srflx:[], host:[]};
-        setCheck("webrtc","unknown", conclusion("unknown", c0));
-        record("webrtc","unknown","WebRTC 泄漏",[],c0);
+        var fixW0 = ["换 Chrome/Edge 或 Firefox 再测一次，确认是不是当前浏览器禁用了 WebRTC。",
+                     "若装了 WebRTC 控制扩展，先确认它的设置状态——禁用状态下无候选是正常结果。",
+                     "在实际要用的那个浏览器里重测，以它的结果为准。"];
+        setCheck("webrtc","unknown", conclusion("unknown", c0, fixW0));
+        record("webrtc","unknown","WebRTC 泄漏",[],c0,fixW0);
         return;
       }
       var srflx = [], host = [], seenS = {}, seenH = {};
@@ -563,23 +601,25 @@
           var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
           finish("fail",
             "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
-            "在客户端开启 TUN/全局接管 UDP，或在浏览器设置/扩展中禁用 WebRTC（或设为只走代理），再重测。");
+            ["Chrome/Edge：装 WebRTC 控制扩展（如 WebRTC Network Limiter），把策略设为「禁用非代理 UDP」；或在代理客户端开启 TUN/全局接管 UDP。",
+             "Firefox：地址栏打开 about:config，把 media.peerconnection.enabled 设为 false 可彻底禁用 WebRTC；只想防泄漏可把 media.peerconnection.ice.default_address_only 设为 true。",
+             "手机浏览器多无此开关，优先用客户端 TUN 模式接管全部流量。",
+             "改完刷新本页重测，确认公网候选只剩出口 IP 或无公网候选。"]);
         });
-      } else if (srflx.length){
-        finish("pass", "WebRTC 公网候选与出口 IP 一致" +
-          (hostReal.length ? "；但本机候选里有真实局域网地址，网站能看到内网 IP。" : "，本机地址已被浏览器掩码。"),
-          hostReal.length ? "局域网地址暴露风险较低；介意的话在浏览器中开启 WebRTC 本地 IP 掩码。" : "");
-        if (hostReal.length){
-          // 局域网地址可见降为注意
-          var rec = state.results.webrtc; rec.level = "warn";
-          setCheck("webrtc","warn", kv(rows) + conclusion("warn", rec.conclusion, rec.fix));
-        }
       } else {
-        finish("pass", "没有公网候选地址暴露" +
-          (hostReal.length ? "，但本机候选含真实局域网地址。" : "，本机地址已被掩码（.local）。"));
-        if (hostReal.length){
-          var rec2 = state.results.webrtc; rec2.level = "warn";
-          setCheck("webrtc","warn", kv(rows) + conclusion("warn", rec2.conclusion, ""));
+        var hostFix = hostReal.length ? [
+          "公网地址未泄漏，局域网地址暴露风险较低，可先保持现状。",
+          "介意的话：Chrome/Edge 装 WebRTC 控制扩展并开启本地 IP 掩码；Firefox 在 about:config 把 media.peerconnection.ice.no_host 设为 true。",
+          "改完刷新本页重测，确认本机候选只剩 .local 掩码地址。"
+        ] : [];
+        if (srflx.length){
+          finish(hostReal.length ? "warn" : "pass", "WebRTC 公网候选与出口 IP 一致" +
+            (hostReal.length ? "；但本机候选里有真实局域网地址，网站能看到内网 IP。" : "，本机地址已被浏览器掩码。"),
+            hostFix);
+        } else {
+          finish(hostReal.length ? "warn" : "pass", "没有公网候选地址暴露" +
+            (hostReal.length ? "，但本机候选含真实局域网地址。" : "，本机地址已被掩码（.local）。"),
+            hostFix);
         }
       }
     });
@@ -606,10 +646,11 @@
       ["出口地区", exit ? esc([exit.country, exit.city].filter(Boolean).join(" · ") || "未知") : "未知"]
     ];
     var lines = rows.map(function(r){ return r[0] + "：" + r[1].replace(/<[^>]+>/g,""); });
-    var notes = [], level = "pass";
+    var notes = [], level = "pass", fix = [];
     if (!exit || exit.tzOff == null){
       level = "unknown";
       notes.push("出口时区未知，无法比对。");
+      fix.push("先让出口项测得地理：检查代理客户端已连接、节点选对后，刷新本页重测，再比对时区。");
     } else {
       var diffH = Math.abs(devOff - exit.tzOff) / 3600;
       if (tz && exit.tzId && tz === exit.tzId){
@@ -619,6 +660,11 @@
       } else {
         level = "warn";
         notes.push("设备时区与出口相差 " + (Math.round(diffH*10)/10) + " 小时，网站一眼能看出设备不在出口所在地。");
+        fix.push("先说清：时区是网站用 JavaScript 向浏览器问的，浏览器按设备系统回答，服务器/节点改不了，只能在设备这边对齐。");
+        fix.push("电脑端（推荐）：新建一个专用浏览器配置（Chrome/Edge 的用户配置），装时区修改扩展，把时区设为出口城市时区" +
+                 (exit.tzId ? "（本页出口是 " + exit.tzId + "）" : "（如 America/Los_Angeles、Asia/Tokyo）") +
+                 "；选城市名不要选固定偏移，夏令时会自动处理。日常浏览用原配置，不受影响。");
+        fix.push("手机端只能改系统时区（设置 → 日期和时间，关掉自动设置后手动选出口地时区），会影响闹钟、日历显示，慎用；只在需要时临时切。");
       }
     }
     if (exit && exit.cc && COUNTRY_LANG[exit.cc] && primary){
@@ -627,12 +673,16 @@
       } else {
         if (level === "pass") level = "warn";
         notes.push("系统语言（" + langs[0] + "）不是出口地区（" + (exit.country || exit.cc) + "）的常见语言——这是信号不一致，不是泄漏，中文系统配海外出口很常见。");
+        var LANG_NAME = {en:"English", ja:"日本語", zh:"中文", ko:"한국어", de:"Deutsch", fr:"Français", es:"Español", pt:"Português", ru:"Русский", nl:"Nederlands", it:"Italiano"};
+        var wantLang = LANG_NAME[COUNTRY_LANG[exit.cc][0]] || COUNTRY_LANG[exit.cc][0];
+        fix.push("语言：在浏览器设置里调整首选语言顺序（Accept-Language），把出口地区常用语言「" + wantLang + "」排到第一；或只在一个专用浏览器配置里设置，不影响日常配置。");
       }
     }
+    if (level === "pass") fix = [];
     state.consistency = {tz:tz, devOff:devOff, langs:langs};
     var concl = notes.join("");
-    setCheck("consistency", level, kv(rows) + conclusion(level, concl));
-    record("consistency", level, "时区 / 语言一致性", lines, concl);
+    setCheck("consistency", level, kv(rows) + conclusion(level, concl, fix));
+    record("consistency", level, "时区 / 语言一致性", lines, concl, fix);
     return Promise.resolve();
   }
 
@@ -651,7 +701,7 @@
     var big = $("#verdictBig"), sub = $("#verdictSub");
     if (counts.fail > 0){
       big.textContent = "验收不通过：发现泄漏或出口不符";
-      sub.textContent = "先按红色项下面的处理办法修，再重测。";
+      sub.textContent = "先按红色项下面的处理方式修，再重测。";
     } else if (counts.warn > 0){
       big.textContent = "基本通过，有注意项";
       sub.textContent = "没有实锤泄漏；黄色项是信号不自洽或需人工确认的地方。";
@@ -692,7 +742,10 @@
       out.push("## " + r.title + " — " + WORD[r.level]);
       r.lines.forEach(function(l){ out.push("- " + l); });
       out.push("- 判定：" + r.conclusion);
-      if (r.fix) out.push("- 处理：" + r.fix);
+      if (r.fix && r.fix.length){
+        out.push("- 处理方式：");
+        r.fix.forEach(function(s, i){ out.push("  " + (i+1) + ". " + s); });
+      }
       out.push("");
     });
     if (!state.results.drill) out.push("（掉线演练未做，验收不完整。）");
@@ -785,7 +838,7 @@
       btn.textContent = "我已断开节点，开始复测";
       $("#recoverBtn").disabled = false;
       var base = state.exit;
-      var level, concl, fix = "";
+      var level, concl, fix = [];
       if (p.okCount === 0 || !p.ip){
         level = "pass";
         concl = "断开后所有探针都无响应——真断网，没有悄悄切回直连。Kill Switch 有效（或客户端断开即断网）。";
@@ -793,15 +846,19 @@
       } else if (base && p.ip === base.ip){
         level = "warn";
         concl = "复测出口仍是基线 IP（" + p.ip + "）。节点可能没有真正断开、已自动重连，或断开的是不影响本页流量的那条线。";
-        fix = "确认客户端确实处于断开状态（且本页流量原本走这条节点），再演练一次。";
-        showDrill(level, "<b>注意：</b>" + esc(concl));
+        fix = ["确认客户端确实已断开（连接状态显示未连接），且断开的是本页流量原本走的那条节点。",
+               "若客户端有自动重连，先关掉自动重连再断开。",
+               "保持断开状态，回来再点一次复测。"];
+        showDrill(level, "<b>注意：</b>" + esc(concl) + fixHTML(fix));
         btn.disabled = false;
       } else {
         level = "fail";
         concl = "断开后仍能上网，出口变成了 " + p.ip + (p.country ? "（" + p.country + "）" : (p.loc ? "（" + p.loc + "）" : "")) +
                 "——节点掉线时流量直连了，真实出口会暴露。";
-        fix = "在客户端开启 Kill Switch / 断线阻断（或 TUN 严格路由），再演练一次确认真断网。";
-        showDrill(level, "<b>泄漏：</b>" + esc(concl) + '<p class="fix">' + esc(fix) + "</p>");
+        fix = ["在代理客户端开启 Kill Switch/断网保护（名称可能是「断线阻断」「严格路由」）。",
+               "TUN 模式下开启严格路由；或用系统防火墙只放行隧道网卡、阻断物理网卡直连。",
+               "改完重新演练：断开节点后复测，应为全部探针无响应（真断网）才算通过。"];
+        showDrill(level, "<b>泄漏：</b>" + esc(concl) + fixHTML(fix));
       }
       record("drill", level, "掉线演练（Kill Switch）",
         ["基线出口：" + (base ? base.ip : "未知"), "断开后出口：" + (p.ip || "无响应（断网）")],
@@ -821,10 +878,14 @@
           "<b>已恢复：</b>出口回到基线 " + esc(p.ip) + "。演练闭环完成，报告已包含掉线演练结果。");
       } else if (p.ip){
         showDrill("warn", "<b>已联网但出口不同：</b>当前出口 " + esc(p.ip) +
-          (p.country ? "（" + esc(p.country) + "）" : "") + "，与基线不一致。可能是重连到了别的节点，或分流状态变了，建议重新跑一遍一键自检。");
+          (p.country ? "（" + esc(p.country) + "）" : "") + "，与基线不一致。可能是重连到了别的节点，或分流状态变了。" +
+          fixHTML(["核对客户端当前选中的节点是否为基线那条。",
+                   "确认无误后重新跑一遍一键自检，以新结果为准。"]));
         btn.disabled = false;
       } else {
-        showDrill("warn", "<b>仍无响应：</b>探针全部失败，节点可能还没连上。等客户端显示已连接后再确认。");
+        showDrill("warn", "<b>仍无响应：</b>探针全部失败，节点可能还没连上。" +
+          fixHTML(["等客户端显示已连接后再点确认。",
+                   "若长时间连不上，换一个节点再确认恢复。"]));
         btn.disabled = false;
       }
     });
