@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>网络环境自检工具</title>
+<style>
+  :root{
+    --bg:#eef1f4; --panel:#ffffff; --panel2:#f6f8fa; --ink:#17202a; --muted:#5b6a78;
+    --line:#d8e0e7; --accent:#0f766e; --accent-ink:#ffffff; --accent-soft:#e0f2f0;
+    --pass:#15803d; --pass-bg:#e7f6ec; --warn:#b45309; --warn-bg:#fdf3e0;
+    --fail:#b91c1c; --fail-bg:#fdecec; --unknown:#64748b; --unknown-bg:#eef2f6;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0d1319; --panel:#151e27; --panel2:#1a2530; --ink:#e6edf3; --muted:#94a6b5;
+      --line:#2a3947; --accent:#2dd4bf; --accent-ink:#06231f; --accent-soft:#123b36;
+      --pass:#4ade80; --pass-bg:#12291a; --warn:#fbbf24; --warn-bg:#2e2410;
+      --fail:#f87171; --fail-bg:#331818; --unknown:#94a3b8; --unknown-bg:#1c2833;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+    line-height:1.55;font-size:15px;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  button,select,input{min-height:44px;font:inherit}
+  .wrap{max-width:1020px;margin:0 auto;padding:20px 16px 48px}
+  h1{font-size:22px;margin:0 0 4px;letter-spacing:.01em}
+  .lede{color:var(--muted);margin:0 0 18px;max-width:46em}
+  .layout{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+  @media (max-width:820px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .side{position:sticky;top:16px;display:grid;gap:16px}
+  @media (max-width:820px){.side{position:static}}
+  label.field{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  select{
+    width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--ink);
+  }
+  .hint{font-size:12.5px;color:var(--muted);margin:8px 0 0}
+  .run{
+    width:100%;margin-top:14px;border:0;border-radius:12px;padding:14px 16px;
+    background:var(--accent);color:var(--accent-ink);font-size:16px;font-weight:700;
+    cursor:pointer;min-height:52px;
+  }
+  .run:disabled{opacity:.55;cursor:wait}
+  .run:not(:disabled):active{transform:translateY(1px)}
+  .progress{font-size:13px;color:var(--muted);margin-top:10px;min-height:20px}
+  .verdict-big{font-size:19px;font-weight:700;margin:0 0 4px}
+  .verdict-sub{color:var(--muted);font-size:13.5px;margin:0}
+  .tally{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;
+    padding:5px 10px;border-radius:999px;background:var(--unknown-bg);color:var(--unknown);
+  }
+  .chip.pass{background:var(--pass-bg);color:var(--pass)}
+  .chip.warn{background:var(--warn-bg);color:var(--warn)}
+  .chip.fail{background:var(--fail-bg);color:var(--fail)}
+  .actions{display:grid;gap:8px;margin-top:14px}
+  .btn{
+    border:1px solid var(--line);background:var(--panel2);color:var(--ink);
+    border-radius:10px;padding:10px 14px;cursor:pointer;font-weight:600;text-align:center;
+  }
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .checks{display:grid;gap:12px}
+  .check{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .check-head{display:flex;align-items:flex-start;gap:12px}
+  .badge{
+    flex:0 0 auto;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;
+    background:var(--unknown-bg);color:var(--unknown);font-weight:800;font-size:15px;margin-top:1px;
+  }
+  .badge.pass{background:var(--pass-bg);color:var(--pass)}
+  .badge.warn{background:var(--warn-bg);color:var(--warn)}
+  .badge.fail{background:var(--fail-bg);color:var(--fail)}
+  .badge.running{background:var(--accent-soft);color:var(--accent)}
+  .spin{
+    width:16px;height:16px;border-radius:50%;border:2.5px solid currentColor;
+    border-top-color:transparent;animation:rot .8s linear infinite;
+  }
+  @keyframes rot{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+  .check h2{font-size:16px;margin:0}
+  .check .what{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .status-word{margin-left:auto;flex:0 0 auto;font-size:13px;font-weight:700;color:var(--unknown);padding-top:4px}
+  .status-word.pass{color:var(--pass)} .status-word.warn{color:var(--warn)}
+  .status-word.fail{color:var(--fail)} .status-word.running{color:var(--accent)}
+  .detail{margin-top:12px;border-top:1px solid var(--line);padding-top:12px;display:none}
+  .detail.show{display:block}
+  .kv{display:grid;grid-template-columns:118px 1fr;gap:5px 12px;font-size:14px}
+  @media (max-width:480px){.kv{grid-template-columns:96px 1fr}}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0;overflow-wrap:anywhere}
+  .mono{font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
+  .conclusion{margin:12px 0 0;font-size:14px}
+  .conclusion b.pass{color:var(--pass)} .conclusion b.warn{color:var(--warn)} .conclusion b.fail{color:var(--fail)}
+  .fix{margin:8px 0 0;font-size:13.5px;color:var(--muted)}
+  .fix::before{content:"处理：";font-weight:700;color:var(--ink)}
+  ul.plain{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--muted)}
+  .drill-steps{margin:12px 0 0;padding-left:20px;font-size:14px;display:grid;gap:6px}
+  .drill-result{margin-top:12px;border-radius:10px;padding:12px 14px;font-size:14px;display:none}
+  .drill-result.show{display:block}
+  .drill-result.pass{background:var(--pass-bg)} .drill-result.warn{background:var(--warn-bg)}
+  .drill-result.fail{background:var(--fail-bg)} .drill-result.unknown{background:var(--unknown-bg)}
+  .drill-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .drill-actions .btn{flex:1 1 200px}
+  footer{color:var(--muted);font-size:12.5px;margin-top:20px;max-width:60em}
+  footer p{margin:0 0 6px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>网络环境自检</h1>
+  <p class="lede">一键测当前这条流量走的出口、DNS / WebRTC / IPv6 有没有泄漏、时区语言与出口地理是否自洽，并可做一次节点掉线演练，最后生成验收报告。</p>
+
+  <div class="layout">
+    <div class="side">
+      <section class="panel" aria-labelledby="ctl-title">
+        <h2 id="ctl-title" class="sr">检测控制</h2>
+        <label class="field" for="expected">预期出口地区</label>
+        <select id="expected">
+          <option value="">不预设（只查泄漏与一致性）</option>
+          <option value="JP">日本</option>
+          <option value="US">美国</option>
+          <option value="CN">中国大陆</option>
+          <option value="HK">香港</option>
+          <option value="TW">台湾</option>
+          <option value="SG">新加坡</option>
+          <option value="KR">韩国</option>
+          <option value="GB">英国</option>
+          <option value="DE">德国</option>
+        </select>
+        <p class="hint">本页测的是「打开本页这条流量」的出口。分流模式下它可能走默认直出，不代表 Claude、TikTok 等指定域名的出口；选预期地区时按本页流量应走的出口选。</p>
+        <button class="run" id="runBtn" type="button">开始一键自检</button>
+        <p class="progress" id="progress" aria-live="polite"></p>
+        <p class="hint">检测在本机浏览器发起，出口 IP 会被检测服务看到——与访问任何网站相同。结果只留在这页内存，刷新即清。</p>
+      </section>
+
+      <section class="panel" aria-labelledby="verdict-title">
+        <h2 id="verdict-title" class="sr">验收结论</h2>
+        <p class="verdict-big" id="verdictBig">尚未检测</p>
+        <p class="verdict-sub" id="verdictSub">点「开始一键自检」，约 10 秒出结果。</p>
+        <div class="tally" id="tally"></div>
+        <div class="actions">
+          <button class="btn" id="copyBtn" type="button" disabled>复制验收报告</button>
+          <button class="btn" id="dlBtn" type="button" disabled>下载报告（.md）</button>
+        </div>
+        <p class="hint" id="copyHint">报告含你的出口 IP，转发给别人前留意。</p>
+      </section>
+    </div>
+
+    <div class="checks" id="checks">
+      <section class="check" id="check-exit">
+        <div class="check-head">
+          <div class="badge" data-badge>1</div>
+          <div>
+            <h2>出口 IP 与地理</h2>
+            <p class="what">多家回显服务交叉核对，看这条流量实际从哪里出去、属于哪家网络。</p>
+          </div>
+          <div class="status-word" data-status>待测</div>
+        </div>
+        <div class="detail" data-detail></div>
+      </section>
+
+      <section class="check" id="check-ipv6">
+        <div class="check-head">
+          <div class="badge" data-badge>2</div>
+          <div>
+            <h2>IPv6 泄漏</h2>
+            <p class="what">单独探 IPv6 出口。若 IPv6 绕过隧道直出，地理会与 IPv4 出口对不上。</p>
+          </div>
+          <div class="status-word" data-status>待测</div>
+        </div>
+        <div class="detail" data-detail></div>
+      </section>
+
+      <section class="check" id="check-dns">
+        <div class="check-head">
+          <div class="badge" data-badge>3</div>
+          <div>
+            <h2>DNS 泄漏</h2>
+            <p class="what">触发多次全新域名解析，看实际替你查 DNS 的解析器在哪、属于谁。</p>
+          </div>
+          <div class="status-word" data-status>待测</div>
+        </div>
+        <div class="detail" data-detail></div>
+      </section>
+
+      <section class="check" id="check-webrtc">
+        <div class="check-head">
+          <div class="badge" data-badge>4</div>
+          <div>
+            <h2>WebRTC 泄漏</h2>
+            <p class="what">用 STUN 收集 ICE 候选地址，看浏览器会不会把隧道外的地址暴露给网站。</p>
+          </div>
+          <div class="status-word" data-status>待测</div>
+        </div>
+        <div class="detail" data-detail></div>
+      </section>
+
+      <section class="check" id="check-consistency">
+        <div class="check-head">
+          <div class="badge" data-badge>5</div>
+          <div>
+            <h2>时区 / 语言一致性</h2>
+            <p class="what">设备时区、系统语言与出口地理摆在一起，看信号是否自洽。</p>
+          </div>
+          <div class="status-word" data-status>待测</div>
+        </div>
+        <div class="detail" data-detail></div>
+      </section>
+
+      <section class="check" id="check-drill">
+        <div class="check-head">
+          <div class="badge" data-badge>6</div>
+          <div>
+            <h2>掉线演练（Kill Switch）</h2>
+            <p class="what">手动断开节点后复测：真断网，还是悄悄切回直连把真实出口露出来。</p>
+          </div>
+          <div class="status-word" data-status>待演练</div>
+        </div>
+        <div class="detail show" data-detail>
+          <ol class="drill-steps">
+            <li>先完成上面的一键自检，记下基线出口。</li>
+            <li>保持本页打开，去客户端手动断开节点（或关掉代理 / TUN）。</li>
+            <li>回来点下面的复测按钮，本页会再探一次出口。</li>
+          </ol>
+          <div class="drill-actions">
+            <button class="btn primary" id="drillBtn" type="button" disabled>我已断开节点，开始复测</button>
+            <button class="btn" id="recoverBtn" type="button" disabled>我已重连，确认恢复</button>
+          </div>
+          <div class="drill-result" id="drillResult" aria-live="polite"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    <p>判定口径：泄漏类（DNS / WebRTC / IPv6 / 掉线直连）查的是「流量有没有绕过隧道」；时区与语言只是信号一致性，不构成泄漏，用中文系统配海外出口本身很常见。</p>
+    <p>检测服务：ipwho.is、ipleak.net、ipify、Cloudflare trace、ip-api EDNS。任一服务无响应时对应项标为「未测得」，不会用推测值填充。</p>
+  </footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(s, r){ return (r||document).querySelector(s); };
+  var esc = function(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  };
+
+  var state = {
+    running:false, doneAt:null, expected:"",
+    exit:null, ipv6:null, dns:null, webrtc:null, consistency:null, drill:null,
+    results:{} // key -> {level, title, lines:[], conclusion, fix}
+  };
+
+  var WORD = {pass:"通过", warn:"注意", fail:"泄漏/不符", unknown:"未测得", running:"检测中"};
+  var MARK = {pass:"✓", warn:"!", fail:"✕", unknown:"?", running:""};
+
+  function setCheck(key, level, detailHTML){
+    var sec = $("#check-" + key);
+    var badge = $("[data-badge]", sec), status = $("[data-status]", sec), detail = $("[data-detail]", sec);
+    badge.className = "badge " + level;
+    badge.innerHTML = level === "running" ? '<span class="spin" aria-hidden="true"></span>' : MARK[level];
+    status.className = "status-word " + level;
+    status.textContent = WORD[level] || level;
+    if (detailHTML != null){ detail.innerHTML = detailHTML; detail.classList.add("show"); }
+  }
+  function kv(rows){
+    var h = '<dl class="kv">';
+    rows.forEach(function(r){ h += "<dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd>"; });
+    return h + "</dl>";
+  }
+  function mono(s){ return '<span class="mono">' + esc(s) + "</span>"; }
+  function conclusion(level, text, fix){
+    var h = '<p class="conclusion"><b class="' + level + '">' + esc(WORD[level]) + "：</b>" + esc(text) + "</p>";
+    if (fix) h += '<p class="fix">' + esc(fix) + "</p>";
+    return h;
+  }
+  function record(key, level, title, lines, concl, fix){
+    state.results[key] = {level:level, title:title, lines:lines, conclusion:concl, fix:fix || ""};
+  }
+
+  function fetchT(url, ms, asText){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, ms) : null;
+    var opts = {cache:"no-store", credentials:"omit"};
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts).then(function(r){
+      if (timer) clearTimeout(timer);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return asText ? r.text() : r.json();
+    }, function(e){ if (timer) clearTimeout(timer); throw e; });
+  }
+  function settled(p){ return p.then(function(v){return {ok:true,v:v};}, function(e){return {ok:false,e:e};}); }
+  function isV6(ip){ return !!ip && ip.indexOf(":") > -1; }
+  function fmtOffset(sec){
+    var sign = sec < 0 ? "−" : "+";
+    var a = Math.abs(sec), h = Math.floor(a/3600), m = Math.round((a%3600)/60);
+    return "UTC" + sign + h + (m ? ":" + (m<10?"0":"") + m : "");
+  }
+
+  /* ---------- 1. 出口 ---------- */
+  var CLOUD_ORG = /(oracle|amazon|aws|google|microsoft|azure|cloudflare|digitalocean|vultr|linode|akamai|hetzner|alibaba|aliyun|tencent|ovh|contabo|leaseweb|m247|datacamp|hosting|server)/i;
+
+  function checkExit(){
+    setCheck("exit","running");
+    var t0 = Date.now();
+    return Promise.all([
+      settled(fetchT("https://api.ipify.org?format=json", 8000)),
+      settled(fetchT("https://ipwho.is/", 8000)),
+      settled(fetchT("https://ipleak.net/json/", 8000)),
+      settled(fetchT("https://www.cloudflare.com/cdn-cgi/trace", 8000, true))
+    ]).then(function(res){
+      var ipify = res[0], who = res[1], leak = res[2], cf = res[3];
+      var v4 = ipify.ok && ipify.v.ip ? ipify.v.ip : null;
+      var selfGeo = (who.ok && who.v && who.v.success !== false) ? who.v : null;
+      var cfLoc = null, cfIp = null, cfWarp = null;
+      if (cf.ok){
+        cf.v.split("\n").forEach(function(line){
+          var i = line.indexOf("="); if (i < 0) return;
+          var k = line.slice(0,i), val = line.slice(i+1).trim();
+          if (k === "loc") cfLoc = val; if (k === "ip") cfIp = val; if (k === "warp") cfWarp = val;
+        });
+      }
+      var needGeo = v4 && (!selfGeo || selfGeo.ip !== v4);
+      var geoP = needGeo ? settled(fetchT("https://ipwho.is/" + encodeURIComponent(v4), 8000))
+                         : Promise.resolve({ok:!!selfGeo, v:selfGeo});
+      return geoP.then(function(gr){
+        var geo = (gr.ok && gr.v && gr.v.success !== false) ? gr.v : selfGeo;
+        var primaryIp = v4 || (geo && geo.ip) || (leak.ok && leak.v.ip) || cfIp;
+        if (!primaryIp){
+          state.exit = null;
+          setCheck("exit","unknown", conclusion("unknown","所有回显服务都无响应，无法确认出口。可能是当前已断网，或检测服务被拦截。","先确认能正常打开网页，再重测。"));
+          record("exit","unknown","出口 IP 与地理",[],"所有回显服务无响应，未测得。","确认联网后重测。");
+          return;
+        }
+        var country = geo ? geo.country : (leak.ok ? leak.v.country_name : null);
+        var cc = geo ? geo.country_code : (leak.ok ? leak.v.country_code : cfLoc);
+        var city = geo ? geo.city : (leak.ok ? leak.v.city_name : null);
+        var region = geo ? geo.region : (leak.ok ? leak.v.region_name : null);
+        var org = geo && geo.connection ? (geo.connection.org || geo.connection.isp) : (leak.ok ? leak.v.isp_name : null);
+        var asn = geo && geo.connection ? geo.connection.asn : (leak.ok ? leak.v.as_number : null);
+        var tzId = geo && geo.timezone ? geo.timezone.id : (leak.ok ? leak.v.time_zone : null);
+        var tzOff = geo && geo.timezone && typeof geo.timezone.offset === "number" ? geo.timezone.offset : null;
+        state.exit = {ip:primaryIp, v4:v4, country:country, cc:cc, city:city, region:region,
+                      org:org, asn:asn, tzId:tzId, tzOff:tzOff, cfLoc:cfLoc, cfIp:cfIp};
+
+        var rows = [];
+        rows.push(["出口 IP", mono(primaryIp) + (isV6(primaryIp) ? "（IPv6）" : "（IPv4）")]);
+        if (v4 && geo && geo.ip && geo.ip !== v4) rows.push(["另一协议出口", mono(geo.ip)]);
+        rows.push(["地理", esc([country, region, city].filter(Boolean).join(" · ") || "未知") + (cc ? "（" + esc(cc) + "）" : "")]);
+        if (org) rows.push(["所属网络", esc(org) + (asn ? " · AS" + esc(asn) : "")]);
+        if (tzId) rows.push(["出口时区", esc(tzId) + (tzOff != null ? "（" + fmtOffset(tzOff) + "）" : "")]);
+        if (cfLoc) rows.push(["Cloudflare 判定", esc(cfLoc) + (cfWarp ? " · WARP " + esc(cfWarp) : "")]);
+        rows.push(["往返耗时", "约 " + Math.max(1, Math.round((Date.now()-t0)/4)) + " ms（四路并行粗测）"]);
+
+        var lines = rows.map(function(r){ return r[0] + "：" + r[1].replace(/<[^>]+>/g,""); });
+        var level = "pass", concl, fix = "";
+        var isCloud = org ? CLOUD_ORG.test(org) : false;
+        if (state.expected && cc && cc !== state.expected){
+          level = "fail";
+          concl = "出口在" + (country || cc) + "，与预期地区不符。本页流量没有走你以为的那条出口（分流模式下先确认本页域名应走哪条）。";
+          fix = "核对客户端分流规则与当前节点；若本页本就该走默认直出，把预期地区改成实际出口再测。";
+        } else if (cfLoc && cc && cfLoc !== cc){
+          level = "warn";
+          concl = "两家服务对出口国家的判定不一致（" + cc + " vs " + cfLoc + "），可能是 IP 地理库差异或多出口负载均衡。";
+        } else if (state.expected && cc === state.expected){
+          concl = "出口在" + (country || cc) + "，与预期一致" + (isCloud ? "；所属网络带云厂商/机房特征。" : "。");
+        } else {
+          concl = "出口在" + (country || cc || "未知地区") + (isCloud ? "，所属网络带云厂商/机房特征（自建节点常见）。" : "，未见明显云厂商特征。");
+        }
+        setCheck("exit", level, kv(rows) + conclusion(level, concl, fix));
+        record("exit", level, "出口 IP 与地理", lines, concl, fix);
+      });
+    });
+  }
+
+  /* ---------- 2. IPv6 ---------- */
+  function checkIPv6(){
+    setCheck("ipv6","running");
+    return settled(fetchT("https://api6.ipify.org?format=json", 8000)).then(function(r){
+      var v6 = r.ok && r.v.ip && isV6(r.v.ip) ? r.v.ip : null;
+      if (!v6){
+        state.ipv6 = {present:false};
+        if (!state.exit){
+          // IPv4 出口都没测得时，api6 无响应可能只是断网/被拦截，不能当作无 IPv6
+          var cU = "IPv6 探针无响应，且 IPv4 出口也未测得——无法区分是真没有 IPv6，还是当前断网/探针被拦截。";
+          setCheck("ipv6","unknown", kv([["IPv6 出口","未探到（无法确认）"]]) + conclusion("unknown", cU, "确认联网且出口项能测得后重测。"));
+          record("ipv6","unknown","IPv6 泄漏",["IPv6 出口：未探到（无法确认）"],cU,"确认联网后重测。");
+          return;
+        }
+        var concl = "IPv4 出口正常、但没有探到 IPv6 出口。这条网络上 IPv6 要么未启用、要么已被隧道接管，没有 IPv6 绕行通道。";
+        setCheck("ipv6","pass", kv([["IPv6 出口","未探到"]]) + conclusion("pass", concl));
+        record("ipv6","pass","IPv6 泄漏",["IPv6 出口：未探到"],concl);
+        return;
+      }
+      return settled(fetchT("https://ipwho.is/" + encodeURIComponent(v6), 8000)).then(function(gr){
+        var g = (gr.ok && gr.v && gr.v.success !== false) ? gr.v : null;
+        var v6cc = g ? g.country_code : null, v6country = g ? g.country : null;
+        var v6org = g && g.connection ? (g.connection.org || g.connection.isp) : null;
+        state.ipv6 = {present:true, ip:v6, cc:v6cc, country:v6country, org:v6org};
+        var rows = [["IPv6 出口", mono(v6)],
+                    ["IPv6 地理", esc([v6country, g && g.city].filter(Boolean).join(" · ") || "未知") + (v6cc ? "（" + esc(v6cc) + "）" : "")]];
+        if (v6org) rows.push(["所属网络", esc(v6org)]);
+        var exitCc = state.exit && state.exit.cc;
+        var level, concl, fix = "";
+        if (exitCc && v6cc && v6cc !== exitCc){
+          level = "fail";
+          concl = "IPv6 出口在" + (v6country || v6cc) + "，与 IPv4 出口（" + exitCc + "）不在同一地区——IPv6 很可能绕过隧道直出，真实地区已暴露。";
+          fix = "在客户端开启 IPv6 转发/接管，或在系统与路由器上禁用 IPv6，再重测。";
+        } else if (exitCc && v6cc === exitCc){
+          level = "pass";
+          concl = "有 IPv6 出口且与 IPv4 出口同地区（" + v6cc + "），未见绕行。";
+        } else {
+          level = "warn";
+          concl = "探到 IPv6 出口，但地理未能确认，无法与 IPv4 出口比对。";
+          fix = "重测一次；若不需要 IPv6，可直接禁用以消除这条通道。";
+        }
+        setCheck("ipv6", level, kv(rows) + conclusion(level, concl, fix));
+        record("ipv6", level, "IPv6 泄漏",
+          ["IPv6 出口：" + v6, "IPv6 地理：" + (v6country || "未知") + (v6cc ? "（" + v6cc + "）" : "")], concl, fix);
+      });
+    });
+  }
+
+  /* ---------- 3. DNS ---------- */
+  var PUBLIC_DNS = /(google|cloudflare|quad9|opendns|cisco|adguard|nextdns|controld|dns\.sb|alibaba|alidns)/i;
+  function checkDNS(){
+    setCheck("dns","running");
+    var jobs = [];
+    for (var i = 0; i < 5; i++) jobs.push(settled(fetchT("https://edns.ip-api.com/json", 9000)));
+    return Promise.all(jobs).then(function(res){
+      var seen = {}, list = [];
+      res.forEach(function(r){
+        if (r.ok && r.v && r.v.dns && r.v.dns.ip && !seen[r.v.dns.ip]){
+          seen[r.v.dns.ip] = true;
+          var geo = r.v.dns.geo || "";
+          var parts = geo.split(" - ");
+          list.push({ip:r.v.dns.ip, country:parts[0] || "", org:parts.slice(1).join(" - ") || ""});
+        }
+      });
+      state.dns = list;
+      if (!list.length){
+        var c0 = "DNS 探针无响应，未测得解析器。";
+        setCheck("dns","unknown", conclusion("unknown", c0, "重测一次；多次无响应可能是该探针域名被规则拦截。"));
+        record("dns","unknown","DNS 泄漏",[],c0,"重测。");
+        return;
+      }
+      var rows = list.map(function(d, idx){
+        return ["解析器 " + (idx+1), mono(d.ip) + " · " + esc(d.country || "未知") + (d.org ? " · " + esc(d.org) : "")];
+      });
+      var exitCountry = state.exit && state.exit.country;
+      var exitCc = state.exit && state.exit.cc;
+      var foreign = list.filter(function(d){ return exitCountry && d.country && d.country !== exitCountry; });
+      var foreignPrivate = foreign.filter(function(d){ return !PUBLIC_DNS.test(d.org); });
+      var level, concl, fix = "";
+      if (!exitCountry){
+        level = "warn"; concl = "已测得解析器，但出口地理未知，无法比对是否同地区。";
+      } else if (!foreign.length){
+        level = "pass"; concl = "解析器与出口同在" + exitCountry + "，未见 DNS 泄漏。";
+      } else if (!foreignPrivate.length){
+        level = "warn";
+        concl = "解析器在" + foreign.map(function(d){return d.country;}).join("、") + "，与出口（" + exitCountry + "）不同地区，但属于公共 DNS（" +
+                foreign.map(function(d){return d.org;}).join("、") + "）——多为客户端指定的公共解析，不等于运营商泄漏，不过地理信号不自洽。";
+        fix = "想让信号自洽，可把客户端 DNS 改为随隧道走、或用出口地区的解析器。";
+      } else {
+        level = "fail";
+        concl = "解析器在" + foreignPrivate.map(function(d){return d.country + "（" + (d.org || d.ip) + "）";}).join("、") +
+                "，与出口（" + exitCountry + (exitCc ? "/" + exitCc : "") + "）不在同一地区且非公共 DNS——DNS 查询很可能绕过隧道，真实地区可被解析器位置暴露。";
+        fix = "在客户端开启「DNS 随隧道/远程 DNS」或 TUN 模式接管 DNS，并关掉浏览器自带的独立 DoH（或让它也走隧道），再重测。";
+      }
+      setCheck("dns", level, kv(rows) + conclusion(level, concl, fix));
+      record("dns", level, "DNS 泄漏",
+        list.map(function(d){ return "解析器：" + d.ip + " · " + (d.country||"未知") + (d.org ? " · " + d.org : ""); }),
+        concl, fix);
+    });
+  }
+
+  /* ---------- 4. WebRTC ---------- */
+  function isPrivate(ip){
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.|::1$|fe80:|f[cd][0-9a-f]{2}:)/i.test(ip);
+  }
+  function gatherICE(){
+    return new Promise(function(resolve){
+      if (!("RTCPeerConnection" in window)){ resolve({error:"浏览器不支持 WebRTC"}); return; }
+      var pc;
+      try{
+        pc = new RTCPeerConnection({iceServers:[
+          {urls:"stun:stun.l.google.com:19302"},
+          {urls:"stun:stun1.l.google.com:19302"},
+          {urls:"stun:stun.cloudflare.com:3478"}
+        ]});
+      }catch(e){ resolve({error:String(e && e.message || e)}); return; }
+      var cands = [], done = false;
+      function finish(){
+        if (done) return; done = true;
+        try{ pc.close(); }catch(e){}
+        resolve({cands:cands});
+      }
+      pc.onicecandidate = function(ev){
+        if (!ev.candidate){ finish(); return; }
+        var s = ev.candidate.candidate || "";
+        var p = s.split(" ");
+        // candidate:foundation component protocol priority ip port typ type ...
+        if (p.length >= 8) cands.push({ip:p[4], type:p[7], protocol:(p[2]||"").toLowerCase()});
+      };
+      pc.onicegatheringstatechange = function(){ if (pc.iceGatheringState === "complete") finish(); };
+      try{
+        pc.createDataChannel("probe");
+        pc.createOffer().then(function(o){ return pc.setLocalDescription(o); }).catch(function(){ finish(); });
+      }catch(e){ finish(); }
+      setTimeout(finish, 5000);
+    });
+  }
+  function checkWebRTC(){
+    setCheck("webrtc","running");
+    return gatherICE().then(function(r){
+      if (r.error || !r.cands || !r.cands.length){
+        var c0 = r.error ? ("未能收集 ICE 候选（" + r.error + "）。")
+                         : "未收集到任何 ICE 候选——WebRTC 可能被浏览器/扩展禁用，或当前环境拦截了 STUN。无候选即无从泄漏，但也不能据此断言其它浏览器同样干净。";
+        state.webrtc = {srflx:[], host:[]};
+        setCheck("webrtc","unknown", conclusion("unknown", c0));
+        record("webrtc","unknown","WebRTC 泄漏",[],c0);
+        return;
+      }
+      var srflx = [], host = [], seenS = {}, seenH = {};
+      r.cands.forEach(function(c){
+        if (c.type === "srflx" && !seenS[c.ip]){ seenS[c.ip] = true; srflx.push(c.ip); }
+        if (c.type === "host" && !seenH[c.ip]){ seenH[c.ip] = true; host.push(c.ip); }
+      });
+      state.webrtc = {srflx:srflx, host:host};
+      var exitIps = [];
+      if (state.exit && state.exit.ip) exitIps.push(state.exit.ip);
+      if (state.exit && state.exit.v4) exitIps.push(state.exit.v4);
+      if (state.ipv6 && state.ipv6.ip) exitIps.push(state.ipv6.ip);
+      var stray = srflx.filter(function(ip){ return exitIps.indexOf(ip) < 0; });
+      var hostReal = host.filter(function(ip){ return ip.indexOf(".local") < 0; });
+      var rows = [];
+      rows.push(["公网候选 (srflx)", srflx.length ? srflx.map(mono).join("<br>") : "无"]);
+      rows.push(["本机候选 (host)", host.length ? host.map(mono).join("<br>") : "无"]);
+      var lines = ["公网候选：" + (srflx.join(", ") || "无"), "本机候选：" + (host.join(", ") || "无")];
+
+      function finish(level, concl, fix){
+        setCheck("webrtc", level, kv(rows) + conclusion(level, concl, fix));
+        record("webrtc", level, "WebRTC 泄漏", lines, concl, fix);
+      }
+      if (stray.length){
+        // 给陌生公网候选查个地理，报告里说清它在哪
+        settled(fetchT("https://ipwho.is/" + encodeURIComponent(stray[0]), 8000)).then(function(gr){
+          var g = (gr.ok && gr.v && gr.v.success !== false) ? gr.v : null;
+          var where = g ? ("（" + [g.country, g.city].filter(Boolean).join(" · ") + "）") : "";
+          finish("fail",
+            "WebRTC 暴露了隧道外的公网地址 " + stray.join(", ") + where + "，与出口 IP 不一致——网站可绕过代理看到这个地址。",
+            "在客户端开启 TUN/全局接管 UDP，或在浏览器设置/扩展中禁用 WebRTC（或设为只走代理），再重测。");
+        });
+      } else if (srflx.length){
+        finish("pass", "WebRTC 公网候选与出口 IP 一致" +
+          (hostReal.length ? "；但本机候选里有真实局域网地址，网站能看到内网 IP。" : "，本机地址已被浏览器掩码。"),
+          hostReal.length ? "局域网地址暴露风险较低；介意的话在浏览器中开启 WebRTC 本地 IP 掩码。" : "");
+        if (hostReal.length){
+          // 局域网地址可见降为注意
+          var rec = state.results.webrtc; rec.level = "warn";
+          setCheck("webrtc","warn", kv(rows) + conclusion("warn", rec.conclusion, rec.fix));
+        }
+      } else {
+        finish("pass", "没有公网候选地址暴露" +
+          (hostReal.length ? "，但本机候选含真实局域网地址。" : "，本机地址已被掩码（.local）。"));
+        if (hostReal.length){
+          var rec2 = state.results.webrtc; rec2.level = "warn";
+          setCheck("webrtc","warn", kv(rows) + conclusion("warn", rec2.conclusion, ""));
+        }
+      }
+    });
+  }
+
+  /* ---------- 5. 一致性 ---------- */
+  var COUNTRY_LANG = {
+    US:["en"], GB:["en"], CA:["en","fr"], AU:["en"], JP:["ja"], CN:["zh"], HK:["zh","en"],
+    TW:["zh"], SG:["en","zh","ms","ta"], KR:["ko"], DE:["de"], FR:["fr"], ES:["es"],
+    IT:["it"], NL:["nl"], RU:["ru"], IN:["en","hi"], BR:["pt"], MX:["es"]
+  };
+  function checkConsistency(){
+    setCheck("consistency","running");
+    var tz = "";
+    try{ tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; }catch(e){}
+    var devOff = -new Date().getTimezoneOffset() * 60;
+    var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]).filter(Boolean);
+    var primary = (langs[0] || "").split("-")[0].toLowerCase();
+    var exit = state.exit;
+    var rows = [
+      ["设备时区", esc(tz || "未知") + "（" + fmtOffset(devOff) + "）"],
+      ["设备语言", esc(langs.join(", ") || "未知")],
+      ["出口时区", exit && exit.tzId ? esc(exit.tzId) + (exit.tzOff != null ? "（" + fmtOffset(exit.tzOff) + "）" : "") : "未知"],
+      ["出口地区", exit ? esc([exit.country, exit.city].filter(Boolean).join(" · ") || "未知") : "未知"]
+    ];
+    var lines = rows.map(function(r){ return r[0] + "：" + r[1].replace(/<[^>]+>/g,""); });
+    var notes = [], level = "pass";
+    if (!exit || exit.tzOff == null){
+      level = "unknown";
+      notes.push("出口时区未知，无法比对。");
+    } else {
+      var diffH = Math.abs(devOff - exit.tzOff) / 3600;
+      if (tz && exit.tzId && tz === exit.tzId){
+        notes.push("设备时区与出口时区完全一致。");
+      } else if (diffH === 0){
+        notes.push("设备与出口 UTC 偏移相同（时区名不同但钟点一致）。");
+      } else {
+        level = "warn";
+        notes.push("设备时区与出口相差 " + (Math.round(diffH*10)/10) + " 小时，网站一眼能看出设备不在出口所在地。");
+      }
+    }
+    if (exit && exit.cc && COUNTRY_LANG[exit.cc] && primary){
+      if (COUNTRY_LANG[exit.cc].indexOf(primary) > -1){
+        notes.push("系统语言与出口地区常见语言一致。");
+      } else {
+        if (level === "pass") level = "warn";
+        notes.push("系统语言（" + langs[0] + "）不是出口地区（" + (exit.country || exit.cc) + "）的常见语言——这是信号不一致，不是泄漏，中文系统配海外出口很常见。");
+      }
+    }
+    state.consistency = {tz:tz, devOff:devOff, langs:langs};
+    var concl = notes.join("");
+    setCheck("consistency", level, kv(rows) + conclusion(level, concl));
+    record("consistency", level, "时区 / 语言一致性", lines, concl);
+    return Promise.resolve();
+  }
+
+  /* ---------- 汇总与报告 ---------- */
+  function updateVerdict(){
+    var keys = ["exit","ipv6","dns","webrtc","consistency"];
+    var counts = {pass:0, warn:0, fail:0, unknown:0};
+    keys.forEach(function(k){ var r = state.results[k]; if (r) counts[r.level]++; });
+    if (state.results.drill) counts[state.results.drill.level]++;
+    var tally = $("#tally");
+    tally.innerHTML =
+      '<span class="chip pass">通过 ' + counts.pass + "</span>" +
+      '<span class="chip warn">注意 ' + counts.warn + "</span>" +
+      '<span class="chip fail">泄漏/不符 ' + counts.fail + "</span>" +
+      '<span class="chip">未测得 ' + counts.unknown + "</span>";
+    var big = $("#verdictBig"), sub = $("#verdictSub");
+    if (counts.fail > 0){
+      big.textContent = "验收不通过：发现泄漏或出口不符";
+      sub.textContent = "先按红色项下面的处理办法修，再重测。";
+    } else if (counts.warn > 0){
+      big.textContent = "基本通过，有注意项";
+      sub.textContent = "没有实锤泄漏；黄色项是信号不自洽或需人工确认的地方。";
+    } else if (counts.unknown > 0 && counts.pass === 0){
+      big.textContent = "未能测得结果";
+      sub.textContent = "检测服务都无响应，可能是断网或被拦截；未测得不能当通过。";
+    } else if (counts.unknown > 0){
+      big.textContent = "已测项通过，部分未测得";
+      sub.textContent = "未测得项不能当通过，换个网络或浏览器补测。";
+    } else {
+      big.textContent = "验收通过";
+      sub.textContent = "出口、DNS、WebRTC、IPv6 与一致性均无异常。";
+    }
+    if (!state.results.drill){
+      sub.textContent += " 掉线演练还没做，做完才算完整验收。";
+    }
+    $("#copyBtn").disabled = false;
+    $("#dlBtn").disabled = false;
+  }
+
+  function buildReport(){
+    var now = state.doneAt ? new Date(state.doneAt) : new Date();
+    var pad = function(n){ return (n<10?"0":"") + n; };
+    var stamp = now.getFullYear() + "-" + pad(now.getMonth()+1) + "-" + pad(now.getDate()) +
+                " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
+    var sel = $("#expected");
+    var expText = sel.options[sel.selectedIndex].text;
+    var out = [];
+    out.push("# 网络环境自检验收报告");
+    out.push("");
+    out.push("- 检测时间：" + stamp + "（设备本地时间）");
+    out.push("- 预期出口：" + expText);
+    out.push("- 结论：" + $("#verdictBig").textContent);
+    out.push("");
+    ["exit","ipv6","dns","webrtc","consistency","drill"].forEach(function(k){
+      var r = state.results[k];
+      if (!r) return;
+      out.push("## " + r.title + " — " + WORD[r.level]);
+      r.lines.forEach(function(l){ out.push("- " + l); });
+      out.push("- 判定：" + r.conclusion);
+      if (r.fix) out.push("- 处理：" + r.fix);
+      out.push("");
+    });
+    if (!state.results.drill) out.push("（掉线演练未做，验收不完整。）");
+    return out.join("\n");
+  }
+
+  /* ---------- 主流程 ---------- */
+  var progress = $("#progress");
+  function runAll(){
+    if (state.running) return;
+    state.running = true;
+    state.results = {};
+    state.drill = null;
+    state.expected = $("#expected").value;
+    var btn = $("#runBtn");
+    btn.disabled = true; btn.textContent = "检测中…";
+    $("#drillBtn").disabled = true;
+    $("#recoverBtn").disabled = true;
+    var dr = $("#drillResult"); dr.className = "drill-result"; dr.textContent = "";
+    setCheck("drill","unknown"); $("[data-status]", $("#check-drill")).textContent = "待演练";
+    ["exit","ipv6","dns","webrtc","consistency"].forEach(function(k){
+      var sec = $("#check-" + k);
+      $("[data-detail]", sec).classList.remove("show");
+      setCheck(k, "unknown"); $("[data-status]", sec).textContent = "待测";
+      $("[data-badge]", sec).textContent = {exit:1,ipv6:2,dns:3,webrtc:4,consistency:5}[k];
+    });
+
+    var steps = [
+      ["正在探出口 IP 与地理…", checkExit],
+      ["正在探 IPv6 出口…", checkIPv6],
+      ["正在触发 DNS 解析探针…", checkDNS],
+      ["正在收集 WebRTC 候选…", checkWebRTC],
+      ["正在比对时区与语言…", checkConsistency]
+    ];
+    var chain = Promise.resolve();
+    steps.forEach(function(s){
+      chain = chain.then(function(){ progress.textContent = s[0]; return s[1](); });
+    });
+    chain.then(function(){
+      state.doneAt = Date.now();
+      state.running = false;
+      btn.disabled = false; btn.textContent = "重新自检";
+      progress.textContent = "检测完成。可以做下面的掉线演练，或复制报告。";
+      $("#drillBtn").disabled = !state.exit;
+      if (!state.exit) progress.textContent = "检测完成，但基线出口未测得，掉线演练暂不可用。";
+      updateVerdict();
+    }, function(){
+      state.running = false;
+      btn.disabled = false; btn.textContent = "重新自检";
+      progress.textContent = "检测中断，请重测。";
+    });
+  }
+  $("#runBtn").addEventListener("click", runAll);
+
+  /* ---------- 掉线演练 ---------- */
+  function probeExit(){
+    return Promise.all([
+      settled(fetchT("https://api.ipify.org?format=json", 6000)),
+      settled(fetchT("https://www.cloudflare.com/cdn-cgi/trace", 6000, true)),
+      settled(fetchT("https://ipwho.is/", 6000))
+    ]).then(function(res){
+      var ip = null, loc = null, country = null;
+      if (res[0].ok && res[0].v.ip) ip = res[0].v.ip;
+      if (res[1].ok){
+        res[1].v.split("\n").forEach(function(line){
+          var i = line.indexOf("="); if (i < 0) return;
+          var k = line.slice(0,i), val = line.slice(i+1).trim();
+          if (k === "loc") loc = val;
+          if (k === "ip" && !ip) ip = val;
+        });
+      }
+      if (res[2].ok && res[2].v && res[2].v.success !== false){
+        if (!ip) ip = res[2].v.ip;
+        country = res[2].v.country; loc = loc || res[2].v.country_code;
+      }
+      var okCount = res.filter(function(r){ return r.ok; }).length;
+      return {ip:ip, loc:loc, country:country, okCount:okCount, total:res.length};
+    });
+  }
+  function showDrill(level, html){
+    var dr = $("#drillResult");
+    dr.className = "drill-result show " + level;
+    dr.innerHTML = html;
+    setCheck("drill", level);
+  }
+  $("#drillBtn").addEventListener("click", function(){
+    var btn = this;
+    btn.disabled = true; btn.textContent = "复测中（最长约 6 秒）…";
+    probeExit().then(function(p){
+      btn.textContent = "我已断开节点，开始复测";
+      $("#recoverBtn").disabled = false;
+      var base = state.exit;
+      var level, concl, fix = "";
+      if (p.okCount === 0 || !p.ip){
+        level = "pass";
+        concl = "断开后所有探针都无响应——真断网，没有悄悄切回直连。Kill Switch 有效（或客户端断开即断网）。";
+        showDrill(level, "<b>通过：</b>" + esc(concl) + "<br>现在重连节点，再点「我已重连，确认恢复」。");
+      } else if (base && p.ip === base.ip){
+        level = "warn";
+        concl = "复测出口仍是基线 IP（" + p.ip + "）。节点可能没有真正断开、已自动重连，或断开的是不影响本页流量的那条线。";
+        fix = "确认客户端确实处于断开状态（且本页流量原本走这条节点），再演练一次。";
+        showDrill(level, "<b>注意：</b>" + esc(concl));
+        btn.disabled = false;
+      } else {
+        level = "fail";
+        concl = "断开后仍能上网，出口变成了 " + p.ip + (p.country ? "（" + p.country + "）" : (p.loc ? "（" + p.loc + "）" : "")) +
+                "——节点掉线时流量直连了，真实出口会暴露。";
+        fix = "在客户端开启 Kill Switch / 断线阻断（或 TUN 严格路由），再演练一次确认真断网。";
+        showDrill(level, "<b>泄漏：</b>" + esc(concl) + '<p class="fix">' + esc(fix) + "</p>");
+      }
+      record("drill", level, "掉线演练（Kill Switch）",
+        ["基线出口：" + (base ? base.ip : "未知"), "断开后出口：" + (p.ip || "无响应（断网）")],
+        concl, fix);
+      state.drill = p;
+      updateVerdict();
+    });
+  });
+  $("#recoverBtn").addEventListener("click", function(){
+    var btn = this;
+    btn.disabled = true; btn.textContent = "确认中…";
+    probeExit().then(function(p){
+      btn.textContent = "我已重连，确认恢复";
+      var base = state.exit;
+      if (p.ip && base && p.ip === base.ip){
+        showDrill(state.results.drill ? state.results.drill.level : "pass",
+          "<b>已恢复：</b>出口回到基线 " + esc(p.ip) + "。演练闭环完成，报告已包含掉线演练结果。");
+      } else if (p.ip){
+        showDrill("warn", "<b>已联网但出口不同：</b>当前出口 " + esc(p.ip) +
+          (p.country ? "（" + esc(p.country) + "）" : "") + "，与基线不一致。可能是重连到了别的节点，或分流状态变了，建议重新跑一遍一键自检。");
+        btn.disabled = false;
+      } else {
+        showDrill("warn", "<b>仍无响应：</b>探针全部失败，节点可能还没连上。等客户端显示已连接后再确认。");
+        btn.disabled = false;
+      }
+    });
+  });
+
+  /* ---------- 报告导出 ---------- */
+  $("#copyBtn").addEventListener("click", function(){
+    var text = buildReport();
+    var hint = $("#copyHint");
+    function ok(){ hint.textContent = "报告已复制。报告含你的出口 IP，转发前留意。"; }
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try{ document.execCommand("copy"); ok(); }
+      catch(e){ hint.textContent = "复制失败，请用下载报告。"; }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(ok, fallback);
+    } else fallback();
+  });
+  $("#dlBtn").addEventListener("click", function(){
+    var blob = new Blob([buildReport()], {type:"text/markdown;charset=utf-8"});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = "网络环境自检报告.md";
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+  });
+})();
+</script>
+</body>
+</html>
